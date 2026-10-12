@@ -150,3 +150,8 @@ export class MoveCardResponseDto {
   @ApiProperty({ example: 'Successfully!' })
   updateResult: string;
 }
+
+export class DeleteCardResponseDto {
+  @ApiProperty({ example: 1 })
+  id: number;
+}

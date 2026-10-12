@@ -1,0 +1,421 @@
+import { randomUUID } from 'node:crypto';
+import { LlmTool, LlmToolResult } from '../llm/llm-provider.interface';
+import { AiProposal, AiProposalField } from '../ai-stream-event';
+import { aiCardSelect, toIsoDate } from '../board-context.service';
+import {
+  AiToolContext,
+  ToolInputError,
+  asRecord,
+  optionalDate,
+  optionalHours,
+  optionalInt,
+  optionalPriority,
+  optionalString,
+  priorityLabel,
+  requiredInt,
+  resolveColumn,
+  resolveIssueType,
+  resolveMember,
+  resolveVersion,
+} from './tool-context';
+
+const TITLE_MIN = 3;
+const TITLE_MAX = 50;
+
+const newProposalId = () => `p_${randomUUID().replace(/-/g, '').slice(0, 10)}`;
+
+const cardFieldSchema = {
+  title: {
+    type: 'string',
+    description: `Tiêu đề card, ${TITLE_MIN}–${TITLE_MAX} ký tự.`,
+  },
+  description: { type: 'string', description: 'Mô tả (markdown).' },
+  columnId: {
+    type: 'integer',
+    description: 'Id cột/trạng thái (lấy từ board context).',
+  },
+  priority: {
+    type: 'integer',
+    enum: [1, 2, 3],
+    description: '1=LOW, 2=MEDIUM, 3=HIGH.',
+  },
+  assigneeUserId: {
+    type: 'integer',
+    description: 'userId người được giao (phải là thành viên board).',
+  },
+  issueTypeId: { type: 'integer' },
+  versionId: { type: 'integer' },
+  startDate: { type: 'string', description: 'YYYY-MM-DD' },
+  dueDate: { type: 'string', description: 'YYYY-MM-DD' },
+  estimatedHours: {
+    type: 'string',
+    description: 'Giờ ước tính, vd "4" hoặc "2.5".',
+  },
+  actualHours: { type: 'string', description: 'Giờ thực tế, vd "3".' },
+};
+
+const validateTitle = (title: string | undefined, required: boolean) => {
+  if (title === undefined) {
+    if (required) {
+      throw new ToolInputError('"title" is required.');
+    }
+    return undefined;
+  }
+  const trimmed = title.trim();
+  if (trimmed.length < TITLE_MIN || trimmed.length > TITLE_MAX) {
+    throw new ToolInputError(
+      `"title" must be ${TITLE_MIN}–${TITLE_MAX} characters (got ${trimmed.length}). Shorten it and retry.`,
+    );
+  }
+  return trimmed;
+};
+
+const ensureDateRange = (
+  startDate: string | null | undefined,
+  dueDate: string | null | undefined,
+) => {
+  if (startDate && dueDate && startDate > dueDate) {
+    throw new ToolInputError(
+      '"startDate" must be before or equal to "dueDate".',
+    );
+  }
+};
+
+const pendingResult = (proposal: AiProposal, summary: string) => ({
+  content: JSON.stringify({
+    proposalId: proposal.id,
+    status: 'pending_user_confirmation',
+    note:
+      'The proposal is now shown to the user with Apply/Cancel buttons. ' +
+      'Nothing has been changed yet. Briefly tell the user to review and confirm; ' +
+      'do not repeat every field and do not call this tool again for the same change.',
+  }),
+  summary,
+  events: [{ type: 'proposal' as const, proposal }],
+});
+
+const loadCard = async (ctx: AiToolContext, cardId: number) => {
+  const card = await ctx.prisma.card.findFirst({
+    where: { id: cardId, boardId: ctx.boardId, deletedAt: null },
+    select: aiCardSelect,
+  });
+  if (!card) {
+    throw new ToolInputError(
+      `Card ${cardId} not found in this board. Use search_cards to find the right cardId.`,
+    );
+  }
+  return card;
+};
+
+export const createProposeCreateCardTool = (ctx: AiToolContext): LlmTool => ({
+  name: 'propose_create_card',
+  label: 'Đang soạn đề xuất tạo card…',
+  description:
+    'Đề xuất tạo card mới. KHÔNG tạo ngay: người dùng sẽ thấy bản xem trước và bấm "Tạo card" để xác nhận. ' +
+    'Gọi khi người dùng yêu cầu tạo card/ticket/task. Phải có title và columnId; ' +
+    'nếu người dùng không nói cột thì chọn cột đầu tiên (backlog/to do). Nếu tên người không khớp duy nhất một thành viên, hỏi lại thay vì đoán.',
+  inputSchema: {
+    type: 'object',
+    properties: cardFieldSchema,
+    required: ['title', 'columnId'],
+    additionalProperties: false,
+  },
+  // Thân hàm đồng bộ, bọc Promise để mọi lỗi validate thành rejection
+  // (hợp đồng LlmTool.run luôn trả Promise).
+  run: (rawInput) =>
+    Promise.resolve().then(() => buildCreateProposal(ctx, rawInput)),
+});
+
+const buildCreateProposal = (
+  ctx: AiToolContext,
+  rawInput: unknown,
+): LlmToolResult => {
+  const input = asRecord(rawInput);
+  const title = validateTitle(optionalString(input.title, 'title', 500), true)!;
+  const description = optionalString(input.description, 'description');
+  const column = resolveColumn(ctx, requiredInt(input.columnId, 'columnId'));
+  const priority = optionalPriority(input.priority, 'priority');
+  const assigneeUserId = optionalInt(input.assigneeUserId, 'assigneeUserId');
+  const assignee =
+    assigneeUserId !== undefined
+      ? resolveMember(ctx, assigneeUserId)
+      : undefined;
+  const issueTypeId = optionalInt(input.issueTypeId, 'issueTypeId');
+  const issueType =
+    issueTypeId !== undefined ? resolveIssueType(ctx, issueTypeId) : undefined;
+  const versionId = optionalInt(input.versionId, 'versionId');
+  const version =
+    versionId !== undefined ? resolveVersion(ctx, versionId) : undefined;
+  const startDate = optionalDate(input.startDate, 'startDate');
+  const dueDate = optionalDate(input.dueDate, 'dueDate');
+  ensureDateRange(startDate, dueDate);
+  const estimatedHours = optionalHours(input.estimatedHours, 'estimatedHours');
+  const actualHours = optionalHours(input.actualHours, 'actualHours');
+
+  const payload: Record<string, unknown> = {
+    boardId: ctx.boardId,
+    columnId: column.id,
+    title,
+    ...(description !== undefined ? { description } : {}),
+    ...(priority !== undefined ? { priority } : {}),
+    ...(assignee ? { assigneeUserId: assignee.userId } : {}),
+    ...(issueType ? { issueTypeId: issueType.id } : {}),
+    ...(version ? { versionId: version.id } : {}),
+    ...(startDate ? { startDate } : {}),
+    ...(dueDate ? { dueDate } : {}),
+    ...(estimatedHours ? { estimatedHours } : {}),
+    ...(actualHours ? { actualHours } : {}),
+  };
+
+  const fields: AiProposalField[] = [
+    { key: 'title', label: 'title', after: title },
+    { key: 'column', label: 'column', after: column.title },
+  ];
+  if (priority !== undefined) {
+    fields.push({
+      key: 'priority',
+      label: 'priority',
+      after: priorityLabel(priority),
+    });
+  }
+  if (assignee) {
+    fields.push({
+      key: 'assignee',
+      label: 'assignee',
+      after: assignee.displayName,
+    });
+  }
+  if (issueType) {
+    fields.push({
+      key: 'issueType',
+      label: 'issueType',
+      after: issueType.name,
+    });
+  }
+  if (version) {
+    fields.push({ key: 'version', label: 'version', after: version.name });
+  }
+  if (startDate) {
+    fields.push({ key: 'startDate', label: 'startDate', after: startDate });
+  }
+  if (dueDate) {
+    fields.push({ key: 'dueDate', label: 'dueDate', after: dueDate });
+  }
+  if (estimatedHours) {
+    fields.push({
+      key: 'estimatedHours',
+      label: 'estimatedHours',
+      after: estimatedHours,
+    });
+  }
+  if (actualHours) {
+    fields.push({
+      key: 'actualHours',
+      label: 'actualHours',
+      after: actualHours,
+    });
+  }
+  if (description) {
+    fields.push({
+      key: 'description',
+      label: 'description',
+      after: description,
+    });
+  }
+
+  const proposal: AiProposal = {
+    id: newProposalId(),
+    type: 'create_card',
+    payload,
+    fields,
+  };
+
+  return pendingResult(proposal, `Đề xuất tạo "${title}"`);
+};
+
+export const createProposeUpdateCardTool = (ctx: AiToolContext): LlmTool => ({
+  name: 'propose_update_card',
+  label: 'Đang soạn đề xuất cập nhật…',
+  description:
+    'Đề xuất cập nhật một card có sẵn (đổi cột/trạng thái, assignee, hạn, ưu tiên, tiêu đề, mô tả, giờ…). ' +
+    'KHÔNG sửa ngay: người dùng xem diff trước→sau rồi bấm "Áp dụng". ' +
+    'Chỉ truyền các field cần đổi trong "changes". Dùng search_cards/get_card để lấy đúng cardId trước.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      cardId: { type: 'integer' },
+      changes: {
+        type: 'object',
+        properties: cardFieldSchema,
+        additionalProperties: false,
+      },
+      reason: {
+        type: 'string',
+        description: 'Lý do ngắn (tuỳ chọn), hiện cho người dùng.',
+      },
+    },
+    required: ['cardId', 'changes'],
+    additionalProperties: false,
+  },
+  async run(rawInput) {
+    const input = asRecord(rawInput);
+    const cardId = requiredInt(input.cardId, 'cardId');
+    const changes = asRecord(input.changes);
+    const reason = optionalString(input.reason, 'reason', 300);
+    const card = await loadCard(ctx, cardId);
+    const summary = ctx.boardContext.toCardSummary(card, ctx.board, ctx.today);
+
+    const payload: Record<string, unknown> = {};
+    const fields: AiProposalField[] = [];
+    const push = (
+      key: string,
+      before: string | null,
+      after: string | null,
+      value: unknown,
+    ) => {
+      if (before === after) {
+        return;
+      }
+      payload[key] = value;
+      fields.push({ key, label: key, before, after });
+    };
+
+    const title = validateTitle(
+      optionalString(changes.title, 'title', 500),
+      false,
+    );
+    if (title !== undefined) {
+      push('title', card.title, title, title);
+    }
+    const description = optionalString(changes.description, 'description');
+    if (description !== undefined) {
+      push('description', card.description ?? null, description, description);
+    }
+    const columnId = optionalInt(changes.columnId, 'columnId');
+    if (columnId !== undefined) {
+      const column = resolveColumn(ctx, columnId);
+      push('columnId', card.column.title, column.title, column.id);
+    }
+    const priority = optionalPriority(changes.priority, 'priority');
+    if (priority !== undefined) {
+      push(
+        'priority',
+        priorityLabel(card.priority),
+        priorityLabel(priority),
+        priority,
+      );
+    }
+    const assigneeUserId = optionalInt(
+      changes.assigneeUserId,
+      'assigneeUserId',
+    );
+    if (assigneeUserId !== undefined) {
+      const member = resolveMember(ctx, assigneeUserId);
+      push(
+        'assigneeUserId',
+        card.assignee?.displayName ?? null,
+        member.displayName,
+        member.userId,
+      );
+    }
+    const issueTypeId = optionalInt(changes.issueTypeId, 'issueTypeId');
+    if (issueTypeId !== undefined) {
+      const issueType = resolveIssueType(ctx, issueTypeId);
+      push(
+        'issueTypeId',
+        card.issueType?.name ?? null,
+        issueType.name,
+        issueType.id,
+      );
+    }
+    const versionId = optionalInt(changes.versionId, 'versionId');
+    if (versionId !== undefined) {
+      const version = resolveVersion(ctx, versionId);
+      push('versionId', card.version?.name ?? null, version.name, version.id);
+    }
+    const startDate = optionalDate(changes.startDate, 'startDate');
+    if (startDate !== undefined) {
+      push('startDate', toIsoDate(card.startDate), startDate, startDate);
+    }
+    const dueDate = optionalDate(changes.dueDate, 'dueDate');
+    if (dueDate !== undefined) {
+      push('dueDate', toIsoDate(card.dueDate), dueDate, dueDate);
+    }
+    ensureDateRange(
+      startDate ?? toIsoDate(card.startDate),
+      dueDate ?? toIsoDate(card.dueDate),
+    );
+    const estimatedHours = optionalHours(
+      changes.estimatedHours,
+      'estimatedHours',
+    );
+    if (estimatedHours !== undefined) {
+      push(
+        'estimatedHours',
+        card.estimatedHours,
+        estimatedHours,
+        estimatedHours,
+      );
+    }
+    const actualHours = optionalHours(changes.actualHours, 'actualHours');
+    if (actualHours !== undefined) {
+      push('actualHours', card.actualHours, actualHours, actualHours);
+    }
+
+    if (fields.length === 0) {
+      throw new ToolInputError(
+        'No effective change: every value in "changes" equals the current value. Ask the user what to change.',
+      );
+    }
+
+    const proposal: AiProposal = {
+      id: newProposalId(),
+      type: 'update_card',
+      payload: { cardId: card.id, changes: payload },
+      card: summary,
+      fields,
+      reason,
+    };
+
+    return pendingResult(proposal, `Đề xuất sửa ${card.cardCode}`);
+  },
+});
+
+export const createProposeDeleteCardTool = (ctx: AiToolContext): LlmTool => ({
+  name: 'propose_delete_card',
+  label: 'Đang soạn đề xuất xoá…',
+  description:
+    'Đề xuất xoá một card. KHÔNG xoá ngay: người dùng phải bấm xác nhận. ' +
+    'Chỉ gọi khi người dùng yêu cầu xoá rõ ràng. Dùng search_cards để lấy đúng cardId trước.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      cardId: { type: 'integer' },
+      reason: { type: 'string', description: 'Lý do ngắn (tuỳ chọn).' },
+    },
+    required: ['cardId'],
+    additionalProperties: false,
+  },
+  async run(rawInput) {
+    const input = asRecord(rawInput);
+    const cardId = requiredInt(input.cardId, 'cardId');
+    const reason = optionalString(input.reason, 'reason', 300);
+    const card = await loadCard(ctx, cardId);
+    const summary = ctx.boardContext.toCardSummary(card, ctx.board, ctx.today);
+
+    const proposal: AiProposal = {
+      id: newProposalId(),
+      type: 'delete_card',
+      payload: { cardId: card.id },
+      card: summary,
+      fields: [
+        { key: 'cardCode', label: 'cardCode', before: card.cardCode },
+        { key: 'title', label: 'title', before: card.title },
+        { key: 'column', label: 'column', before: card.column.title },
+      ],
+      reason,
+    };
+
+    return pendingResult(proposal, `Đề xuất xoá ${card.cardCode}`);
+  },
+});

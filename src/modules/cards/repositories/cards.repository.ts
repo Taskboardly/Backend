@@ -238,6 +238,14 @@ export class CardsRepository {
     return card;
   }
 
+  softDelete(cardId: number) {
+    return this.prisma.card.update({
+      where: { id: cardId },
+      data: { deletedAt: new Date() },
+      select: { id: true },
+    });
+  }
+
   countCardsInColumn(columnId: number, cardIds: number[]) {
     if (cardIds.length === 0) {
       return 0;

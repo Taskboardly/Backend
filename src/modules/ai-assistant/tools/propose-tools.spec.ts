@@ -1,0 +1,234 @@
+import { BoardMemberRole } from '@prisma/client';
+import { PrismaService } from '@database/prisma/prisma.service';
+import {
+  AiBoardContext,
+  AiBoardContextService,
+} from '../board-context.service';
+import {
+  createProposeCreateCardTool,
+  createProposeDeleteCardTool,
+  createProposeUpdateCardTool,
+} from './propose-tools';
+import { AiToolContext, ToolInputError } from './tool-context';
+
+const board: AiBoardContext = {
+  id: 1,
+  title: 'Backlog App',
+  boardCode: 'BL',
+  description: null,
+  columns: [
+    {
+      id: 10,
+      title: 'To Do',
+      statusColor: 'BLUE',
+      position: 0,
+      isDoneLike: false,
+    },
+    {
+      id: 11,
+      title: 'In Progress',
+      statusColor: 'TEAL',
+      position: 1,
+      isDoneLike: false,
+    },
+    {
+      id: 12,
+      title: 'Done',
+      statusColor: 'GREEN',
+      position: 2,
+      isDoneLike: true,
+    },
+  ],
+  members: [
+    {
+      userId: 100,
+      displayName: 'Hiếu',
+      email: 'hieu@example.com',
+      role: BoardMemberRole.ADMIN,
+    },
+    {
+      userId: 101,
+      displayName: 'Lan',
+      email: 'lan@example.com',
+      role: BoardMemberRole.MEMBER,
+    },
+  ],
+  issueTypes: [{ id: 20, name: 'Task' }],
+  versions: [{ id: 30, name: '1.2', startDate: null, endDate: null }],
+};
+
+const existingCard = {
+  id: 12,
+  boardId: 1,
+  cardCode: 'BL-12',
+  title: 'Fix login redirect',
+  description: null,
+  priority: 3,
+  columnId: 11,
+  column: { id: 11, title: 'In Progress', statusColor: 'TEAL' },
+  assigneeUserId: 100,
+  assignee: { id: 100, displayName: 'Hiếu', avatar: null },
+  issueTypeId: null,
+  issueType: null,
+  versionId: null,
+  version: null,
+  startDate: null,
+  dueDate: new Date('2026-10-10'),
+  estimatedHours: null,
+  actualHours: null,
+  createdAt: new Date('2026-10-01'),
+  updatedAt: new Date('2026-10-05'),
+};
+
+const buildContext = (
+  overrides: Partial<AiToolContext> = {},
+): AiToolContext => {
+  const prisma = {
+    card: {
+      findFirst: jest.fn().mockResolvedValue(existingCard),
+    },
+  } as unknown as PrismaService;
+  const boardContext = new AiBoardContextService(prisma);
+
+  return {
+    boardId: 1,
+    userId: 100,
+    role: BoardMemberRole.ADMIN,
+    canWrite: true,
+    board,
+    today: '2026-10-12',
+    prisma,
+    boardContext,
+    ...overrides,
+  };
+};
+
+describe('propose_create_card', () => {
+  it('builds a proposal with resolved names and a payload for POST /cards', async () => {
+    const tool = createProposeCreateCardTool(buildContext());
+    const result = await tool.run({
+      title: 'Viết API export CSV',
+      columnId: 10,
+      assigneeUserId: 101,
+      priority: 'HIGH',
+      dueDate: '2026-10-20',
+    });
+
+    const event = result.events?.[0];
+    expect(event?.type).toBe('proposal');
+    if (event?.type !== 'proposal') return;
+
+    expect(event.proposal.type).toBe('create_card');
+    expect(event.proposal.payload).toEqual({
+      boardId: 1,
+      columnId: 10,
+      title: 'Viết API export CSV',
+      priority: 3,
+      assigneeUserId: 101,
+      dueDate: '2026-10-20',
+    });
+    expect(event.proposal.fields).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ key: 'column', after: 'To Do' }),
+        expect.objectContaining({ key: 'assignee', after: 'Lan' }),
+        expect.objectContaining({ key: 'priority', after: 'HIGH' }),
+      ]),
+    );
+    expect(JSON.parse(result.content)).toMatchObject({
+      status: 'pending_user_confirmation',
+    });
+  });
+
+  it('rejects a title outside 3–50 characters so the model can fix it', async () => {
+    const tool = createProposeCreateCardTool(buildContext());
+    await expect(
+      tool.run({ title: 'x'.repeat(60), columnId: 10 }),
+    ).rejects.toBeInstanceOf(ToolInputError);
+  });
+
+  it('rejects a column or assignee that is not on the board', async () => {
+    const tool = createProposeCreateCardTool(buildContext());
+    await expect(
+      tool.run({ title: 'Valid title', columnId: 999 }),
+    ).rejects.toThrow(/columnId 999/);
+    await expect(
+      tool.run({ title: 'Valid title', columnId: 10, assigneeUserId: 555 }),
+    ).rejects.toThrow(/assigneeUserId 555/);
+  });
+
+  it('rejects startDate after dueDate', async () => {
+    const tool = createProposeCreateCardTool(buildContext());
+    await expect(
+      tool.run({
+        title: 'Valid title',
+        columnId: 10,
+        startDate: '2026-10-22',
+        dueDate: '2026-10-20',
+      }),
+    ).rejects.toThrow(/startDate/);
+  });
+});
+
+describe('propose_update_card', () => {
+  it('produces a before/after diff with only the changed fields', async () => {
+    const tool = createProposeUpdateCardTool(buildContext());
+    const result = await tool.run({
+      cardId: 12,
+      changes: { columnId: 12, dueDate: '2026-10-15', priority: 3 },
+    });
+
+    const event = result.events?.[0];
+    if (event?.type !== 'proposal') throw new Error('expected proposal');
+
+    expect(event.proposal.type).toBe('update_card');
+    expect(event.proposal.card?.cardCode).toBe('BL-12');
+    expect(event.proposal.payload).toEqual({
+      cardId: 12,
+      changes: { columnId: 12, dueDate: '2026-10-15' },
+    });
+    expect(event.proposal.fields).toEqual([
+      {
+        key: 'columnId',
+        label: 'columnId',
+        before: 'In Progress',
+        after: 'Done',
+      },
+      {
+        key: 'dueDate',
+        label: 'dueDate',
+        before: '2026-10-10',
+        after: '2026-10-15',
+      },
+    ]);
+  });
+
+  it('fails when nothing effectively changes', async () => {
+    const tool = createProposeUpdateCardTool(buildContext());
+    await expect(
+      tool.run({ cardId: 12, changes: { priority: 3 } }),
+    ).rejects.toThrow(/No effective change/);
+  });
+
+  it('fails when the card is not in this board', async () => {
+    const ctx = buildContext();
+    (ctx.prisma.card.findFirst as jest.Mock).mockResolvedValueOnce(null);
+    const tool = createProposeUpdateCardTool(ctx);
+    await expect(
+      tool.run({ cardId: 999, changes: { columnId: 12 } }),
+    ).rejects.toThrow(/not found/);
+  });
+});
+
+describe('propose_delete_card', () => {
+  it('returns a delete proposal with the card summary', async () => {
+    const tool = createProposeDeleteCardTool(buildContext());
+    const result = await tool.run({ cardId: 12, reason: 'duplicate' });
+    const event = result.events?.[0];
+    if (event?.type !== 'proposal') throw new Error('expected proposal');
+
+    expect(event.proposal.type).toBe('delete_card');
+    expect(event.proposal.payload).toEqual({ cardId: 12 });
+    expect(event.proposal.card?.isOverdue).toBe(true);
+    expect(event.proposal.reason).toBe('duplicate');
+  });
+});

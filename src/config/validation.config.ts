@@ -45,4 +45,10 @@ export const validationSchema = Joi.object({
   JWT_REFRESH_EXPIRES_IN: Joi.string().default('7d'),
   REDIS_HOST: Joi.string().default('localhost'),
   REDIS_PORT: Joi.number().port().default(6379),
+  AI_PROVIDER: Joi.string().valid('claude').default('claude'),
+  // Để trống được: app vẫn boot, endpoint AI sẽ báo AI_NOT_CONFIGURED.
+  ANTHROPIC_API_KEY: Joi.string().allow('').optional(),
+  AI_MODEL: Joi.string().default('claude-opus-5-5'),
+  AI_MODEL_LIGHT: Joi.string().default('claude-haiku-5-5'),
+  AI_MAX_OUTPUT_TOKENS: Joi.number().integer().min(1024).default(8000),
 });
