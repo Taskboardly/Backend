@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
@@ -22,6 +23,7 @@ import {
 import {
   ApiCardsControllerDocs,
   ApiCreateCardDocs,
+  ApiDeleteCardDocs,
   ApiGetBoardCardsDocs,
   ApiGetCardDocs,
   ApiMoveCardDocs,
@@ -79,6 +81,15 @@ export class CardsController {
     @UploadedFiles() attachments: UploadedFile[],
   ) {
     return this.cardsService.update(user, id, dto, attachments);
+  }
+
+  @ApiDeleteCardDocs()
+  @Delete('cards/:id')
+  remove(
+    @CurrentUser() user: JwtPayload,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    return this.cardsService.remove(user, id);
   }
 
   @ApiGetBoardCardsDocs()

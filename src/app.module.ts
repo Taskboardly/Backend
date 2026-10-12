@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { ThrottlerModule } from '@nestjs/throttler';
 import {
+  aiConfig,
   appConfig,
   databaseConfig,
   jwtConfig,
@@ -11,6 +12,7 @@ import {
 } from '@config/index';
 import { CommonModule } from '@common/common.module';
 import { DatabaseModule } from '@database/database.module';
+import { AiAssistantModule } from '@modules/ai-assistant/ai-assistant.module';
 import { AuthModule } from '@modules/auth/auth.module';
 import { AttachmentsModule } from '@modules/attachments/attachments.module';
 import { BoardsModule } from '@modules/boards/boards.module';
@@ -31,7 +33,14 @@ import { AppController } from './app.controller';
       isGlobal: true,
       cache: true,
       envFilePath: ['.env'],
-      load: [appConfig, databaseConfig, jwtConfig, redisConfig, storageConfig],
+      load: [
+        aiConfig,
+        appConfig,
+        databaseConfig,
+        jwtConfig,
+        redisConfig,
+        storageConfig,
+      ],
       validationSchema,
       validationOptions: {
         allowUnknown: true,
@@ -46,6 +55,7 @@ import { AppController } from './app.controller';
     ]),
     CommonModule,
     DatabaseModule,
+    AiAssistantModule,
     AuthModule,
     AttachmentsModule,
     BoardsModule,

@@ -26,6 +26,7 @@ import { CreateCardDto, UpdateCardDto } from '../dto/card.dto';
 import {
   BoardCardsResponseDto,
   CardResponseDto,
+  DeleteCardResponseDto,
   MoveCardResponseDto,
 } from '../dto/card-response.dto';
 
@@ -175,6 +176,27 @@ export function ApiMoveCardDocs() {
     }),
     ApiNotFoundResponse({
       description: 'Card or column not found.',
+      type: ApiErrorResponseDto,
+    }),
+  );
+}
+
+export function ApiDeleteCardDocs() {
+  return applyDecorators(
+    ApiOperation({
+      summary: 'Delete card',
+      description:
+        'Soft delete a card. Requires ADMIN/PM/MEMBER role on the board (GUEST cannot).',
+    }),
+    ApiParam({ name: 'id', type: Number, example: 1 }),
+    ...authDocs,
+    ApiItemResponse(DeleteCardResponseDto, { description: 'Card deleted.' }),
+    ApiForbiddenResponse({
+      description: 'Not a board member or insufficient role.',
+      type: ApiErrorResponseDto,
+    }),
+    ApiNotFoundResponse({
+      description: 'Card not found.',
       type: ApiErrorResponseDto,
     }),
   );

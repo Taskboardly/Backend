@@ -24,6 +24,7 @@ import {
   CardResponseDto,
   CardUserResponseDto,
   CardVersionResponseDto,
+  DeleteCardResponseDto,
   MoveCardResponseDto,
 } from './dto/card-response.dto';
 import { CardHistoryService } from './card-history.service';
@@ -161,6 +162,13 @@ export class CardsService {
       total: result.total,
       items: result.items.map((card) => this.toCardResponse(card)),
     };
+  }
+
+  /** Soft delete — chỉ contributor (ADMIN/PM/MEMBER) của board được xoá. */
+  async remove(user: JwtPayload, id: number): Promise<DeleteCardResponseDto> {
+    await this.ensureCardVisibleToUser(user, id, BOARD_CONTRIBUTOR_ROLES);
+    const deleted = await this.cardsRepository.softDelete(id);
+    return { id: deleted.id };
   }
 
   async move(user: JwtPayload, dto: MoveCardDto): Promise<MoveCardResponseDto> {

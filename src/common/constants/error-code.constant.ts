@@ -81,4 +81,6 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   [ErrorCode.INVITATION_INVALID_OR_EXPIRED]:
     'Invitation is invalid or has expired',
   [ErrorCode.USER_ALREADY_MEMBER]: 'User is already a board member',
+  [ErrorCode.AI_CONVERSATION_NOT_FOUND]: 'AI conversation not found',
+  [ErrorCode.AI_PROPOSAL_NOT_FOUND]: 'AI proposal not found',
 };
