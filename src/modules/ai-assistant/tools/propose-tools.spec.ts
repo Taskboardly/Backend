@@ -95,6 +95,7 @@ const buildContext = (
     userId: 100,
     role: BoardMemberRole.ADMIN,
     canWrite: true,
+    canDelete: true,
     board,
     today: '2026-10-12',
     prisma,

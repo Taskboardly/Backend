@@ -48,7 +48,9 @@ export const validationSchema = Joi.object({
   AI_PROVIDER: Joi.string().valid('claude').default('claude'),
   // Để trống được: app vẫn boot, endpoint AI sẽ báo AI_NOT_CONFIGURED.
   ANTHROPIC_API_KEY: Joi.string().allow('').optional(),
+  // Tuỳ chọn: bắt buộc nếu key không gắn workspace (Anthropic trả 400 yêu cầu header).
+  ANTHROPIC_WORKSPACE_ID: Joi.string().allow('').optional(),
   AI_MODEL: Joi.string().default('claude-opus-5-5'),
-  AI_MODEL_LIGHT: Joi.string().default('claude-haiku-5-5'),
+  AI_MODEL_LIGHT: Joi.string().default('claude-haiku-4-5'),
   AI_MAX_OUTPUT_TOKENS: Joi.number().integer().min(1024).default(8000),
 });

@@ -1,32 +1,44 @@
+name: be_02
+
 services:
   api:
     build:
       context: .
       dockerfile: Dockerfile
     container_name: be_02_api
+    restart: unless-stopped
     ports:
-      - "${PORT}:3000"
+      - "${PORT:-3000}:3000"
     env_file:
       - .env
     environment:
-      POSTGRES_HOST: ${DOCKER_POSTGRES_HOST}
-      POSTGRES_PORT: ${POSTGRES_PORT}
+      # Trong container app luôn listen 3000, host port lấy từ PORT trong .env
+      PORT: 3000
+      # Kết nối nội bộ trong docker network: dùng service name + port mặc định
+      POSTGRES_HOST: ${DOCKER_POSTGRES_HOST:-postgres}
+      POSTGRES_PORT: 5432
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
-      POSTGRES_SCHEMA: ${POSTGRES_SCHEMA}
-      REDIS_HOST: ${DOCKER_REDIS_HOST}
-      REDIS_PORT: ${REDIS_PORT}
+      POSTGRES_SCHEMA: ${POSTGRES_SCHEMA:-public}
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${DOCKER_POSTGRES_HOST:-postgres}:5432/${POSTGRES_DB}?schema=${POSTGRES_SCHEMA:-public}
+      REDIS_HOST: ${DOCKER_REDIS_HOST:-redis}
+      REDIS_PORT: 6379
+    volumes:
+      - uploads_data:/app/uploads
+      - logs_data:/app/logs
     depends_on:
       postgres:
         condition: service_healthy
       redis:
-        condition: service_started
+        condition: service_healthy
 
   postgres:
     image: postgres:16-alpine
     container_name: be_02_postgres
     restart: unless-stopped
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -35,7 +47,7 @@ services:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
-      interval: 10s
+      interval: 5s
       timeout: 5s
       retries: 10
 
@@ -43,9 +55,21 @@ services:
     image: redis:7-alpine
     container_name: be_02_redis
     restart: unless-stopped
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
     volumes:
       - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
 volumes:
+  # Dùng chung volume với docker-compose.dev.yml để chuyển qua lại 2 chế độ không mất dữ liệu
   postgres_data:
+    name: be_02_postgres_dev_data
   redis_data:
+    name: be_02_redis_dev_data
+  uploads_data:
+  logs_data:

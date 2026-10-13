@@ -6,6 +6,7 @@ import { PrismaService } from '@database/prisma/prisma.service';
 import { JwtPayload } from '@/types/jwt-payload.type';
 import {
   BOARD_CONTRIBUTOR_ROLES,
+  BOARD_MANAGER_ROLES,
   BoardAccessService,
 } from '@modules/boards/board-access.service';
 import { AiStreamEvent } from './ai-stream-event';
@@ -121,6 +122,7 @@ export class AiChatService {
     ]);
 
     const canWrite = BOARD_CONTRIBUTOR_ROLES.includes(member.role);
+    const canDelete = BOARD_MANAGER_ROLES.includes(member.role);
     const today = new Date().toISOString().slice(0, 10);
 
     const toolContext: AiToolContext = {
@@ -128,6 +130,7 @@ export class AiChatService {
       userId: user.userId,
       role: member.role,
       canWrite,
+      canDelete,
       board,
       today,
       prisma: this.prisma,
@@ -146,6 +149,7 @@ export class AiChatService {
         board,
         me: board.members.find((item) => item.userId === user.userId),
         canWrite,
+        canDelete,
         today,
         context: dto.context,
       }),

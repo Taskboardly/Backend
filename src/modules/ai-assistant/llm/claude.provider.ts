@@ -31,9 +31,16 @@ export class ClaudeProvider extends LlmProvider {
 
   private getClient(): Anthropic {
     if (!this.client) {
+      const workspaceId = this.config.get<string>(
+        ConfigKey.AI_ANTHROPIC_WORKSPACE_ID,
+      );
       this.client = new Anthropic({
         apiKey: this.config.getOrThrow<string>(ConfigKey.AI_ANTHROPIC_API_KEY),
         maxRetries: 2,
+        // Key cấp tổ chức (không gắn workspace) bắt buộc phải kèm header này.
+        ...(workspaceId
+          ? { defaultHeaders: { 'anthropic-workspace-id': workspaceId } }
+          : {}),
       });
     }
     return this.client;

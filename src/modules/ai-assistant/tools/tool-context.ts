@@ -10,6 +10,8 @@ export interface AiToolContext {
   userId: number;
   role: BoardMemberRole;
   canWrite: boolean;
+  /** Chỉ ADMIN / PM mới được đề xuất xoá card. */
+  canDelete: boolean;
   board: AiBoardContext;
   /** YYYY-MM-DD theo giờ server. */
   today: string;

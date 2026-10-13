@@ -60,6 +60,7 @@ export class BlockRecorder {
         break;
       case 'conversation':
       case 'done':
+      case 'ui_action':
         break;
     }
   }

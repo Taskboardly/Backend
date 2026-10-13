@@ -76,8 +76,17 @@ export type AiMessageBlock =
   | { kind: 'proposal'; state: AiProposalState }
   | { kind: 'error'; code: string; message: string };
 
+export type AiUiLanguage = 'vi' | 'en';
+
+/**
+ * Hành động phía client (không lưu vào lịch sử): FE nhận và tự thực hiện,
+ * vd đổi ngôn ngữ giao diện.
+ */
+export type AiUiAction = { action: 'set_language'; language: AiUiLanguage };
+
 export type AiStreamEvent =
   | { type: 'conversation'; id: number; title: string; isNew: boolean }
+  | ({ type: 'ui_action' } & AiUiAction)
   | { type: 'token'; text: string }
   | { type: 'tool_start'; id: string; name: string; label: string }
   | {
