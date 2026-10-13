@@ -1,9 +1,47 @@
+name: be_02
+
 services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    container_name: be_02_api_dev
+    # npm install: đồng bộ node_modules trong volume khi package.json đổi
+    # npm run dev: prisma generate + migrate deploy + nest start --watch
+    command: sh -c "npm install --no-audit --no-fund && npm run dev"
+    ports:
+      - "${PORT:-3000}:3000"
+    env_file:
+      - .env
+    environment:
+      PORT: 3000
+      POSTGRES_HOST: ${DOCKER_POSTGRES_HOST:-postgres}
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_SCHEMA: ${POSTGRES_SCHEMA:-public}
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${DOCKER_POSTGRES_HOST:-postgres}:5432/${POSTGRES_DB}?schema=${POSTGRES_SCHEMA:-public}
+      REDIS_HOST: ${DOCKER_REDIS_HOST:-redis}
+      REDIS_PORT: 6379
+    volumes:
+      # Mount code từ máy vào container -> nest --watch tự reload khi sửa file
+      - .:/app
+      # node_modules dùng bản trong container (build cho linux/alpine), không lấy từ máy host
+      - api_node_modules:/app/node_modules
+      - uploads_data:/app/uploads
+      - logs_data:/app/logs
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
   postgres:
     image: postgres:16-alpine
     container_name: be_02_postgres_dev
     ports:
-      - "${POSTGRES_PORT}:5432"
+      - "${POSTGRES_PORT:-5432}:5432"
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -20,10 +58,21 @@ services:
     image: redis:7-alpine
     container_name: be_02_redis_dev
     ports:
-      - "${REDIS_PORT}:6379"
+      - "${REDIS_PORT:-6379}:6379"
     volumes:
       - redis_dev_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
 volumes:
   postgres_dev_data:
   redis_dev_data:
+  api_node_modules:
+  # Dùng chung tên với docker-compose.yml để chuyển qua lại 2 chế độ không mất file
+  uploads_data:
+    name: be_02_uploads_data
+  logs_data:
+    name: be_02_logs_data

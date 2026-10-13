@@ -8,8 +8,6 @@ RUN npm ci
 FROM deps AS builder
 
 WORKDIR /app
-ARG DATABASE_URL=postgresql://postgres:postgres@localhost:5432/be_02?schema=public
-ENV DATABASE_URL=$DATABASE_URL
 COPY . .
 RUN npx prisma generate
 RUN npm run build
@@ -24,5 +22,7 @@ RUN npm ci --omit=dev
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/node_modules/.prisma ./node_modules/.prisma
 COPY prisma ./prisma
+RUN mkdir -p uploads logs
 EXPOSE 3000
+# DATABASE_URL được compose truyền vào, prisma đọc trực tiếp từ schema.prisma
 CMD ["sh", "-c", "npx prisma migrate deploy && node dist/main.js"]

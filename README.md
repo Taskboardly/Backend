@@ -124,13 +124,22 @@ npm run dev:infra:down
 Khi muốn test gần giống production hoặc chạy theo team/CI, dùng Docker Compose full:
 
 ```bash
-docker compose up --build
+docker compose up --build -d
 ```
 
-API mặc định chạy ở:
+Port host lấy từ `PORT` trong `.env` (mặc định `3000`), ví dụ `PORT=8017`:
 
 ```text
-http://localhost:3000/api/v1
+http://localhost:8017/api/v1
+```
+
+Postgres và Redis cũng được expose ra host theo `POSTGRES_PORT` / `REDIS_PORT`, nên vẫn dùng được `npm run prisma:studio` hoặc `npm run db:seed` từ máy host. Full stack và `dev:infra` dùng chung volume dữ liệu nên đổi qua lại không mất data.
+
+Xem log / tắt:
+
+```bash
+docker compose logs -f api
+docker compose down
 ```
 
 ## Start dev local

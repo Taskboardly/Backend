@@ -18,6 +18,20 @@ import {
 const MAX_SEARCH_LIMIT = 50;
 const DEFAULT_SEARCH_LIMIT = 20;
 const MAX_CARDS_IN_UI = 20;
+/** Trần an toàn cho card có lượng comment bất thường (~200 x 600 ký tự). */
+const MAX_COMMENTS_FOR_MODEL = 200;
+
+const attachmentSelect = {
+  where: { deletedAt: null },
+  orderBy: { createdAt: 'asc' as const },
+  select: {
+    id: true,
+    fileName: true,
+    mimeType: true,
+    fileSize: true,
+    createdAt: true,
+  },
+};
 
 const parseHours = (value: string | null): number => {
   if (!value) {
@@ -268,16 +282,17 @@ export const createGetCardTool = (ctx: AiToolContext): LlmTool => ({
       select: {
         ...aiCardSelect,
         registeredBy: { select: { displayName: true } },
+        attachments: attachmentSelect,
         comments: {
           where: { deletedAt: null },
-          orderBy: { createdAt: 'desc' },
-          take: 10,
+          orderBy: { createdAt: 'asc' },
           select: {
             id: true,
             type: true,
             content: true,
             createdAt: true,
             user: { select: { displayName: true } },
+            attachments: attachmentSelect,
           },
         },
       },
@@ -289,6 +304,24 @@ export const createGetCardTool = (ctx: AiToolContext): LlmTool => ({
 
     const summary = ctx.boardContext.toCardSummary(card, ctx.board, ctx.today);
 
+    // Giữ comment mới nhất nếu vượt trần; báo số bị bỏ để model không đoán.
+    const omittedComments = Math.max(
+      0,
+      card.comments.length - MAX_COMMENTS_FOR_MODEL,
+    );
+    const comments = card.comments.slice(omittedComments);
+    const toAttachment = (file: {
+      fileName: string;
+      mimeType: string;
+      fileSize: number;
+      createdAt: Date;
+    }) => ({
+      fileName: file.fileName,
+      mimeType: file.mimeType,
+      fileSize: file.fileSize,
+      at: toIsoDate(file.createdAt),
+    });
+
     return {
       content: JSON.stringify({
         ...summaryForModel(summary),
@@ -298,11 +331,20 @@ export const createGetCardTool = (ctx: AiToolContext): LlmTool => ({
         registeredBy: card.registeredBy?.displayName ?? null,
         createdAt: toIsoDate(card.createdAt),
         updatedAt: toIsoDate(card.updatedAt),
-        recentComments: card.comments.map((comment) => ({
+        attachments: card.attachments.map(toAttachment),
+        totalComments: card.comments.length,
+        ...(omittedComments > 0
+          ? { note: `${omittedComments} oldest comments omitted.` }
+          : {}),
+        // Thứ tự cũ -> mới để model nắm được diễn biến.
+        comments: comments.map((comment) => ({
           by: comment.user.displayName,
           type: comment.type,
           at: comment.createdAt.toISOString(),
           content: truncate(comment.content, 600),
+          ...(comment.attachments.length > 0
+            ? { attachments: comment.attachments.map(toAttachment) }
+            : {}),
         })),
       }),
       summary: card.cardCode,

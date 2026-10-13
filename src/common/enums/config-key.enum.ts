@@ -18,6 +18,7 @@ export enum ConfigKey {
   REDIS_PORT = 'redis.port',
   AI_PROVIDER = 'ai.provider',
   AI_ANTHROPIC_API_KEY = 'ai.anthropicApiKey',
+  AI_ANTHROPIC_WORKSPACE_ID = 'ai.anthropicWorkspaceId',
   AI_MODEL = 'ai.model',
   AI_MODEL_LIGHT = 'ai.modelLight',
   AI_MAX_OUTPUT_TOKENS = 'ai.maxOutputTokens',
