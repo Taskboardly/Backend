@@ -32,6 +32,23 @@ enum CommentType {
   SYSTEM
 }
 
+enum NotificationType {
+  CARD_ASSIGNED
+  CARD_UPDATED
+  CARD_STATUS_CHANGED
+  COMMENT_MENTIONED
+  BOARD_INVITED
+  INVITATION_ACCEPTED
+  MEMBER_ROLE_CHANGED
+  CARD_DUE_SOON
+  CARD_OVERDUE
+}
+
+enum NotificationChannel {
+  IN_APP
+  EMAIL
+}
+
 enum AiMessageRole {
   USER
   ASSISTANT
@@ -51,30 +68,33 @@ enum StatusColor {
 }
 
 model User {
-  id          Int       @id @default(autoincrement())
-  email       String    @unique
-  displayName String    @map("display_name")
-  avatar      String?
-  userCode    String?   @unique(map: "uq_users_user_code") @map("user_code")
-  password    String
-  phone       String?
-  verifyToken String?   @map("verify_token")
+  id                     Int       @id @default(autoincrement())
+  email                  String    @unique
+  displayName            String    @map("display_name")
+  avatar                 String?
+  userCode               String?   @unique(map: "uq_users_user_code") @map("user_code")
+  password               String
+  phone                  String?
+  verifyToken            String?   @map("verify_token")
   resetPasswordToken     String?   @map("reset_password_token")
   resetPasswordExpiresAt DateTime? @map("reset_password_expires_at")
-  isActive    Boolean   @default(false) @map("is_active")
-  createdAt   DateTime  @default(now()) @map("created_at")
-  updatedAt   DateTime  @updatedAt @map("updated_at")
-  deletedAt   DateTime? @map("deleted_at")
+  isActive               Boolean   @default(false) @map("is_active")
+  createdAt              DateTime  @default(now()) @map("created_at")
+  updatedAt              DateTime  @updatedAt @map("updated_at")
+  deletedAt              DateTime? @map("deleted_at")
 
-  refreshTokenSessions RefreshTokenSession[]
-  boardMemberships     BoardMember[]
-  assignedCards        Card[]                @relation("CardAssignee")
-  registeredCards      Card[]                @relation("CardRegisteredBy")
-  createdCards         Card[]                @relation("CardCreatedBy")
-  invitationsReceived  BoardInvitation[]     @relation("InvitationInvitee")
-  invitationsSent      BoardInvitation[]     @relation("InvitationInvitedBy")
-  comments             Comment[]
-  aiConversations      AiConversation[]
+  refreshTokenSessions    RefreshTokenSession[]
+  boardMemberships        BoardMember[]
+  assignedCards           Card[]                   @relation("CardAssignee")
+  registeredCards         Card[]                   @relation("CardRegisteredBy")
+  createdCards            Card[]                   @relation("CardCreatedBy")
+  invitationsReceived     BoardInvitation[]        @relation("InvitationInvitee")
+  invitationsSent         BoardInvitation[]        @relation("InvitationInvitedBy")
+  comments                Comment[]
+  aiConversations         AiConversation[]
+  notificationsReceived   Notification[]           @relation("NotificationRecipient")
+  notificationsActed      Notification[]           @relation("NotificationActor")
+  notificationPreferences NotificationPreference[]
 
   @@map("users")
 }
@@ -107,13 +127,14 @@ model Board {
   updatedAt      DateTime  @updatedAt @map("updated_at")
   deletedAt      DateTime? @map("deleted_at")
 
-  members     BoardMember[]
-  columns     Column[]
-  cards       Card[]
-  issueTypes  IssueType[]
-  versions    Version[]
-  invitations BoardInvitation[]
+  members         BoardMember[]
+  columns         Column[]
+  cards           Card[]
+  issueTypes      IssueType[]
+  versions        Version[]
+  invitations     BoardInvitation[]
   aiConversations AiConversation[]
+  notifications   Notification[]
 
   @@index([deletedAt], map: "idx_boards_deleted_at")
   @@map("boards")
@@ -242,15 +263,16 @@ model Card {
   updatedAt          DateTime  @updatedAt @map("updated_at")
   deletedAt          DateTime? @map("deleted_at")
 
-  board        Board      @relation(fields: [boardId], references: [id], onDelete: Cascade)
-  column       Column     @relation(fields: [columnId], references: [id], onDelete: Cascade)
-  assignee     User?      @relation("CardAssignee", fields: [assigneeUserId], references: [id], onDelete: SetNull)
-  registeredBy User?      @relation("CardRegisteredBy", fields: [registeredByUserId], references: [id], onDelete: SetNull)
-  createdBy    User?      @relation("CardCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
-  issueType    IssueType?   @relation(fields: [issueTypeId], references: [id], onDelete: SetNull)
-  version      Version?     @relation(fields: [versionId], references: [id], onDelete: SetNull)
-  comments     Comment[]
-  attachments  Attachment[]
+  board         Board          @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  column        Column         @relation(fields: [columnId], references: [id], onDelete: Cascade)
+  assignee      User?          @relation("CardAssignee", fields: [assigneeUserId], references: [id], onDelete: SetNull)
+  registeredBy  User?          @relation("CardRegisteredBy", fields: [registeredByUserId], references: [id], onDelete: SetNull)
+  createdBy     User?          @relation("CardCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  issueType     IssueType?     @relation(fields: [issueTypeId], references: [id], onDelete: SetNull)
+  version       Version?       @relation(fields: [versionId], references: [id], onDelete: SetNull)
+  comments      Comment[]
+  attachments   Attachment[]
+  notifications Notification[]
 
   @@unique([boardId, cardNumber], map: "uq_cards_board_card_number")
   @@index([boardId, deletedAt], map: "idx_cards_board_deleted_at")
@@ -337,4 +359,47 @@ model AiMessage {
 
   @@index([conversationId, createdAt], map: "idx_ai_messages_conversation_created")
   @@map("ai_messages")
+}
+
+model Notification {
+  id              Int              @id @default(autoincrement())
+  recipientUserId Int              @map("recipient_user_id")
+  actorUserId     Int?             @map("actor_user_id")
+  type            NotificationType
+  boardId         Int?             @map("board_id")
+  cardId          Int?             @map("card_id")
+  commentId       Int?             @map("comment_id")
+  invitationId    Int?             @map("invitation_id")
+  payload         Json             @default("{}")
+  readAt          DateTime?        @map("read_at")
+  emailSentAt     DateTime?        @map("email_sent_at")
+  createdAt       DateTime         @default(now()) @map("created_at")
+  updatedAt       DateTime         @updatedAt @map("updated_at")
+  deletedAt       DateTime?        @map("deleted_at")
+
+  recipient User   @relation("NotificationRecipient", fields: [recipientUserId], references: [id], onDelete: Cascade)
+  actor     User?  @relation("NotificationActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+  board     Board? @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  card      Card?  @relation(fields: [cardId], references: [id], onDelete: Cascade)
+
+  @@index([recipientUserId, createdAt(sort: Desc), id(sort: Desc)], map: "idx_notifications_recipient_created")
+  @@index([recipientUserId, readAt, deletedAt], map: "idx_notifications_recipient_unread")
+  @@index([boardId], map: "idx_notifications_board_id")
+  @@index([cardId], map: "idx_notifications_card_id")
+  @@map("notifications")
+}
+
+model NotificationPreference {
+  id        Int                 @id @default(autoincrement())
+  userId    Int                 @map("user_id")
+  type      NotificationType
+  channel   NotificationChannel
+  enabled   Boolean             @default(true)
+  createdAt DateTime            @default(now()) @map("created_at")
+  updatedAt DateTime            @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, type, channel], map: "uq_notification_preferences_user_type_channel")
+  @@map("notification_preferences")
 }

@@ -1,9 +1,9 @@
 # Backlog BE — Tài liệu Unit Test Suites
 
-> Cập nhật: 2026-07-08 · Tổng: **39 suite / 486 test** (chạy `npx jest`, tất cả pass)
+> Cập nhật: 2026-10-13 · Tổng: **77 suite / 1033 test** unit (chạy `npx jest`, tất cả pass) + **4 file / 48 test e2e** (`npm run test:e2e`, testcontainers Postgres + Redis)
 > Framework: Jest + ts-jest · Mock: `jest-mock-extended` (`mock` / `mockDeep`)
 
-Tài liệu này giải thích **mỗi file `.spec.ts` test cái gì và để làm gì**. Tất cả đều là **unit test** (mock toàn bộ dependency, không đụng DB thật). Hạ tầng e2e (`test/e2e`, `test/factories`) đã có sẵn nhưng **chưa có file `*.e2e-spec.ts` nào**.
+Tài liệu này giải thích **mỗi file `.spec.ts` test cái gì và để làm gì**. Tất cả đều là **unit test** (mock toàn bộ dependency, không đụng DB thật). E2E (`test/e2e/*.e2e-spec.ts`) chạy trên Postgres + Redis thật qua testcontainers: `notifications`, `notifications-socket`, `notification-preferences`, `notification-cron`.
 
 ---
 
@@ -151,6 +151,39 @@ npx jest -t "should create"       # lọc theo tên test
 
 ---
 
+## 12. Notifications — Thông báo (in-app realtime, email, cron) — thêm 2026-10-13
+
+Coverage riêng module (`npx jest --coverage src/modules/notifications --collectCoverageFrom='src/modules/notifications/**/*.ts' …`, cổng D46 ≥ 85/80): **97.22% statements / 92.97% branches / 92.3% functions / 97.03% lines** (380 test). Chi tiết plan: `docs/plan/notifications/README.md`.
+
+| File | Đối tượng | Test gì |
+|------|-----------|---------|
+| `notifications/notification-events.spec.ts` | `emitNotificationEvent`, `MENTION_REGEX` | Helper emit nuốt lỗi listener, log khi không có listener; regex mention khớp/không khớp email |
+| `comments/comments.utils.spec.ts` | `buildCommentExcerpt`, `parseMentionedUserCodes` | Cắt 120 ký tự + "…", parse mention dedupe |
+| `cards/cards.service.spec.ts`, `cards/card-history.service.spec.ts`, `comments/comments.service.spec.ts`, `invitations/invitations.service.spec.ts`, `boards/boards.service.spec.ts`, `auth/auth.service.spec.ts`, `me/me.service.spec.ts` | Điểm emit (02, 05) | Emit đúng event/payload sau khi ghi DB; không emit khi không đổi gì |
+| `notifications/notifications.service.spec.ts` | `NotificationsService` | `dispatch` (lọc preference IN_APP, chunk 100, ghi DB trước rồi publish, lỗi publish không throw), list/unreadCount/markRead/markAllRead/remove, 404 id người khác |
+| `notifications/notifications.listener.spec.ts` | `NotificationsListener` | 10 handler: context null → skip, dedupe D02, mention ưu tiên, due-soon/overdue actor null, lỗi không throw |
+| `notifications/recipients.resolver.spec.ts` | `RecipientsResolver` | Rule README 4.3 (loại actor, null, dedupe, member active, GUEST giữ), mention (COMMENT_MENTIONED, D53), due (assignee / ADMIN+PM D23) |
+| `notifications/repositories/*.spec.ts` | 3 repository | Query Prisma đúng where/select/orderBy: cursor keyset, countUnread, markRead/All/softDelete updateMany, email select, preferences upsertMany, due cards batch, last column, notified-since, hard delete lô |
+| `notifications/cursor.codec.spec.ts`, `notifications/dto/*.spec.ts` | Cursor + DTO | 14 biến thể cursor hỏng → 400; limit 1..50, unreadOnly, preferences 1..19 item không trùng |
+| `notifications/notifications.gateway.spec.ts`, `notifications/socket/ws-auth.service.spec.ts`, `notifications/socket/redis-io.adapter.spec.ts` | Socket.IO | Handshake cookie → auth.token → Bearer, 5 mã lỗi, max socket/user, timer TOKEN_EXPIRED, publish room, `user.session-ended`; Redis adapter gắn/fallback/close |
+| `notifications/notification-preferences.service.spec.ts`, `notifications/notification-preferences.controller.spec.ts` | Preferences | Merge default 19 item, PUT validate cặp trùng/không hỗ trợ → 400 |
+| `notifications/jobs/*.spec.ts` | BullMQ | `BullEmailNotifier` (timeout 2 s, không throw), `NotificationEmailProcessor` (send skip reasons, retry, digest), `DueDateReminderService` (15 case clock cố định, chạy đúng với TZ process khác), `NotificationCleanupService` (lô 1000, cap 200), `NotificationCronProcessor`/`Scheduler` (route job, gate worker, upsert/remove scheduler), `bull-board.setup` (token cookie/Bearer, 401, không mount) |
+| `notifications/templates/*.spec.ts` | Email template | Escape HTML, link FRONTEND_URL, text 10 type, digest |
+| `notifications/notification-metrics.service.spec.ts`, `app.controller.spec.ts` | `GET /v1/status` | Số socket, adapter memory/redis, queue counts với timeout Redis, metric lỗi → `null` không 500 |
+| `notifications/notifications.module.spec.ts` | DI | Toàn bộ graph resolve với queue mock |
+| `config/notification.config.spec.ts`, `shared/redis/redis.service.spec.ts`, `common/utils/cors.util.spec.ts` | Config/infra | parseBoolean, `duplicate()`, CORS origin |
+
+### E2E notification (`npm run test:e2e`, cần Docker)
+
+| File | Test gì |
+|------|---------|
+| `test/e2e/notifications.e2e-spec.ts` | 5 endpoint REST: 401, cursor, filter boardId/unreadOnly, markRead/readAll/remove, 404 id người khác, envelope |
+| `test/e2e/notifications-socket.e2e-spec.ts` | Handshake cookie/auth.token/Bearer, 4 mã lỗi, room theo user, `notification.new`/`unread-count` sau REST, logout → `LOGGED_OUT` |
+| `test/e2e/notification-preferences.e2e-spec.ts` | GET 19 item, PUT merge, 400 cặp không hỗ trợ/trùng, ảnh hưởng dispatch |
+| `test/e2e/notification-cron.e2e-spec.ts` | `DueDateReminderService.run` due-soon/overdue trên DB thật (cột cuối, xóa mềm, không assignee → PM), chạy lại không trùng, cleanup xóa đúng dòng |
+
+Script QA/demo (phần 11): `npm run demo:reset` (< 5 s, idempotent), `demo:seed-fanout`, `demo:seed-bulk`, `demo:latency -- 20`, `demo:security`; FE: `pnpm test` (vitest, helper pure).
+
 ## Coverage (số liệu thực tế)
 
 Chạy `npx jest --coverage` (hoặc `npm run test:cov`). Số liệu ngày 2026-07-08:
@@ -213,7 +246,7 @@ Chạy `npx jest --coverage` (hoặc `npm run test:cov`). Số liệu ngày 2026
 - **Repository chưa test**: `cards.repository` (20.4%), `columns.repository` (25%), `issue-types.repository` (26.92%), `invitations.repository` (24.32%), `board-members.repository` (43.75%).
   - ⚠️ `board-members.repository` giữ `findActiveMember` / `findActiveMemberByEmail` (đã chuyển ra khỏi `BoardsRepository`) nhưng chưa có test bù lại.
 - **Guard/decorator phân quyền bảng**: `boards/guards/board-roles.guard.ts` (0%), `boards/decorators/board-roles.decorator.ts` (0%) — lõi kiểm soát quyền HTTP nhưng chưa test.
-- **Shared/infra**: `shared/queue`, `shared/redis`, `shared/storage`, `common/logger`, `common/upload`, `common/decorators`, `config/*`, `auth/strategies` — hầu hết 0%.
+- **Shared/infra**: `shared/redis`, `shared/storage`, `common/logger`, `common/upload`, `common/decorators`, `config/*`, `auth/strategies` — hầu hết 0%.
 - **E2E**: hạ tầng `test/e2e` + `test/factories` (9 factory) đã dựng sẵn nhưng chưa có file `*.e2e-spec.ts` nào.
 
 ### Ưu tiên đề xuất để nâng coverage

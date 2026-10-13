@@ -83,4 +83,10 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   [ErrorCode.USER_ALREADY_MEMBER]: 'User is already a board member',
   [ErrorCode.AI_CONVERSATION_NOT_FOUND]: 'AI conversation not found',
   [ErrorCode.AI_PROPOSAL_NOT_FOUND]: 'AI proposal not found',
+
+  // Notification
+  [ErrorCode.NOTIFICATION_NOT_FOUND]: 'Notification not found',
+  [ErrorCode.NOTIFICATION_INVALID_CURSOR]: 'Notification cursor is invalid',
+  [ErrorCode.NOTIFICATION_PREFERENCE_INVALID]:
+    'Notification preference item is invalid',
 };

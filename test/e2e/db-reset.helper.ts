@@ -2,6 +2,9 @@ import { INestApplication } from '@nestjs/common';
 import { PrismaService } from '@database/prisma/prisma.service';
 
 const TABLES = [
+  'notification_preferences',
+  'notifications',
+  'attachments',
   'comments',
   'cards',
   'board_invitations',

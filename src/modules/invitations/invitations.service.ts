@@ -1,5 +1,6 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { BoardMemberRole, Prisma } from '@prisma/client';
 import { BusinessException } from '@common/exceptions/business.exception';
 import { ErrorCode } from '@common/exceptions/error-code';
@@ -13,6 +14,10 @@ import { EMAIL_PROVIDER, EmailProvider } from '@/providers/brevo.provider';
 import { JwtPayload } from '@/types/jwt-payload.type';
 import { BoardMembersService } from '@modules/board-members/board-members.service';
 import { BoardsService } from '@modules/boards/boards.service';
+import {
+  NOTIFICATION_EVENTS,
+  emitNotificationEvent,
+} from '@modules/notifications/notification-events';
 import { UsersService } from '@modules/users/users.service';
 import {
   CreateInvitationDto,
@@ -37,6 +42,7 @@ export class InvitationsService {
     private readonly configService: ConfigService,
     @Inject(EMAIL_PROVIDER)
     private readonly emailProvider: EmailProvider,
+    private readonly eventEmitter: EventEmitter2,
   ) {}
 
   async createForBoard(
@@ -80,6 +86,25 @@ export class InvitationsService {
         expiresAt,
       }),
     );
+
+    // Emit TRƯỚC khi gửi email (cố ý): invitation đã trong DB và GET /me/invitations
+    // đã thấy; Brevo lỗi (503) không được làm mất notification in-app.
+    if (invitation.inviteeUserId !== null) {
+      emitNotificationEvent(
+        this.eventEmitter,
+        NOTIFICATION_EVENTS.INVITATION_CREATED,
+        {
+          invitationId: invitation.id,
+          boardId: invitation.boardId,
+          boardTitle: invitation.board.title,
+          boardCode: invitation.board.boardCode,
+          inviteeUserId: invitation.inviteeUserId,
+          invitedByUserId: inviter.id,
+          role: invitation.role,
+          token: invitation.token,
+        },
+      );
+    }
 
     await this.sendInvitationEmail({
       board,
@@ -238,6 +263,21 @@ export class InvitationsService {
         HttpStatus.FORBIDDEN,
       );
     }
+
+    // invitedByUserId có thể null (inviter đã bị xóa, SetNull) → vẫn emit, listener bỏ qua.
+    emitNotificationEvent(
+      this.eventEmitter,
+      NOTIFICATION_EVENTS.INVITATION_ACCEPTED,
+      {
+        invitationId: accepted.id,
+        boardId: accepted.boardId,
+        boardTitle: accepted.board.title,
+        boardCode: accepted.board.boardCode,
+        inviteeUserId: user.userId,
+        invitedByUserId: accepted.invitedByUserId,
+        role: accepted.role,
+      },
+    );
 
     return this.toInvitationResponse(accepted);
   }

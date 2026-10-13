@@ -40,6 +40,37 @@ describe('CardHistoryService', () => {
     expect(commentsRepository.create).not.toHaveBeenCalled();
   });
 
+  it('should return an empty array when nothing changed', async () => {
+    await expect(
+      service.recordCardUpdate(1, 7, makeSnapshot(), makeSnapshot()),
+    ).resolves.toEqual([]);
+  });
+
+  it('should return the changed field keys', async () => {
+    const result = await service.recordCardUpdate(
+      1,
+      7,
+      makeSnapshot(),
+      makeSnapshot({ title: 'New title', priority: 3 }),
+    );
+
+    expect(result).toHaveLength(2);
+    expect(result).toEqual(expect.arrayContaining(['title', 'priority']));
+  });
+
+  it('should still return changed fields when writing the SYSTEM comment fails', async () => {
+    commentsRepository.create.mockRejectedValue(new Error('db down'));
+
+    await expect(
+      service.recordCardUpdate(
+        1,
+        7,
+        makeSnapshot({ title: 'Old' }),
+        makeSnapshot({ title: 'New' }),
+      ),
+    ).resolves.toEqual(['title']);
+  });
+
   it('should create a SYSTEM comment with the changed field in the delta', async () => {
     await service.recordCardUpdate(
       1,
@@ -146,6 +177,6 @@ describe('CardHistoryService', () => {
         makeSnapshot({ title: 'Old' }),
         makeSnapshot({ title: 'New' }),
       ),
-    ).resolves.toBeUndefined();
+    ).resolves.toEqual(['title']);
   });
 });

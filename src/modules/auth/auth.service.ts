@@ -1,5 +1,6 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { BusinessException } from '@common/exceptions/business.exception';
 import { ErrorCode } from '@common/exceptions/error-code';
 import {
@@ -15,6 +16,10 @@ import { UserEntity } from '@modules/users/entities/user.entity';
 import { UserResponseDto } from '@modules/users/dto/user-response.dto';
 import { InvitationsService } from '@modules/invitations/invitations.service';
 import { UsersService } from '@modules/users/users.service';
+import {
+  NOTIFICATION_EVENTS,
+  emitNotificationEvent,
+} from '@modules/notifications/notification-events';
 import { EMAIL_PROVIDER, EmailProvider } from '../../providers/brevo.provider';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { LoginDto } from './dto/login.dto';
@@ -64,6 +69,7 @@ export class AuthService {
     private readonly invitationsService: InvitationsService,
     @Inject(EMAIL_PROVIDER)
     private readonly emailProvider: EmailProvider,
+    private readonly eventEmitter: EventEmitter2,
   ) {}
 
   async register(dto: RegisterDto): Promise<UserResponse> {
@@ -246,9 +252,19 @@ export class AuthService {
       return;
     }
 
-    await this.refreshTokenRepository.revokeByHash(
+    const revoked = await this.refreshTokenRepository.revokeByHash(
       this.tokenService.hashToken(refreshToken),
     );
+
+    // Chỉ emit khi thật sự revoke được 1 session: refresh token giả gửi tới route
+    // @Public không ngắt được socket người khác (D40).
+    if (revoked) {
+      emitNotificationEvent(
+        this.eventEmitter,
+        NOTIFICATION_EVENTS.USER_SESSION_ENDED,
+        { userId: revoked.userId, reason: 'LOGGED_OUT' },
+      );
+    }
   }
 
   async me(payload: JwtPayload): Promise<UserResponse> {

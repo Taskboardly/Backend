@@ -15,11 +15,6 @@ Enum board_member_role {
   GUEST
 }
 
-Enum role {
-  USER
-  ADMIN
-}
-
 Enum board_invitation_status {
   PENDING
   ACCEPTED
@@ -41,15 +36,36 @@ Enum status_color {
   BLACK
 }
 
+Enum comment_type {
+  USER
+  SYSTEM
+}
+
+Enum notification_type {
+  CARD_ASSIGNED
+  CARD_UPDATED
+  CARD_STATUS_CHANGED
+  COMMENT_MENTIONED
+  BOARD_INVITED
+  INVITATION_ACCEPTED
+  MEMBER_ROLE_CHANGED
+  CARD_DUE_SOON
+  CARD_OVERDUE
+}
+
+Enum notification_channel {
+  IN_APP
+  EMAIL
+}
+
 Table users {
   id integer [pk, increment]
   email varchar(255) [not null, unique]
   display_name varchar(255) [not null]
   avatar text
-  user_code varchar(64)
+  user_code varchar(64) [unique, note: "uq_users_user_code, dạng U-000001"]
   password text [not null]
   phone varchar(20)
-  role role [not null, default: "USER"]
   verify_token text [note: "Token xác thực email nội bộ, không trả ra response DTO"]
   reset_password_token text
   reset_password_expires_at timestamptz
@@ -223,6 +239,7 @@ Table comments {
   card_id integer [not null]
   user_id integer [not null]
   content text [not null]
+  type comment_type [not null, default: "USER"]
   created_at timestamptz [not null, default: `now()`]
   updated_at timestamptz [not null, default: `now()`]
   deleted_at timestamptz
@@ -230,6 +247,65 @@ Table comments {
   Indexes {
     (card_id, deleted_at) [name: "idx_comments_card_deleted_at"]
     user_id [name: "idx_comments_user_id"]
+  }
+}
+
+Table attachments {
+  id integer [pk, increment]
+  file_name text [not null]
+  file_key text [not null]
+  file_url text [not null]
+  mime_type text [not null]
+  file_size integer [not null]
+  card_id integer
+  comment_id integer
+  uploaded_by_user_id integer
+  created_at timestamptz [not null, default: `now()`]
+  deleted_at timestamptz
+
+  Indexes {
+    (card_id, deleted_at) [name: "idx_attachments_card_deleted_at"]
+    (comment_id, deleted_at) [name: "idx_attachments_comment_deleted_at"]
+  }
+}
+
+Table notifications {
+  id integer [pk, increment]
+  recipient_user_id integer [not null]
+  actor_user_id integer [note: "NULL khi actor là hệ thống (cron) hoặc user đã bị xóa cứng (SET NULL)"]
+  type notification_type [not null]
+  board_id integer
+  card_id integer
+  comment_id integer [note: "Không FK: giữ lịch sử khi comment bị xóa; FE chỉ dùng để điều hướng"]
+  invitation_id integer [note: "Không FK: giữ lịch sử khi lời mời bị revoke/xóa"]
+  payload jsonb [not null, default: '{}', note: "Snapshot: boardTitle, boardCode, cardCode, cardTitle, actorDisplayName, ... (README 4.4)"]
+  read_at timestamptz [note: "NULL = chưa đọc"]
+  email_sent_at timestamptz
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+  deleted_at timestamptz [note: "Soft delete bởi người nhận"]
+
+  Note: "Retention (phần 10): job cleanup xóa cứng dòng created_at < now() - NOTIFICATION_RETENTION_DAYS khi đã đọc (read_at) hoặc đã xóa mềm (deleted_at); chưa đọc giữ vô hạn. Cron due-date kiểm idempotency theo type + card_id + created_at >= đầu ngày (NOTIFICATION_CRON_TIMEZONE)."
+
+  Indexes {
+    (recipient_user_id, created_at, id) [name: "idx_notifications_recipient_created", note: "created_at DESC, id DESC — cursor"]
+    (recipient_user_id, read_at, deleted_at) [name: "idx_notifications_recipient_unread"]
+    board_id [name: "idx_notifications_board_id"]
+    card_id [name: "idx_notifications_card_id"]
+  }
+}
+
+Table notification_preferences {
+  id integer [pk, increment]
+  user_id integer [not null]
+  type notification_type [not null]
+  channel notification_channel [not null]
+  enabled boolean [not null, default: true]
+  created_at timestamptz [not null, default: `now()`]
+  updated_at timestamptz [not null, default: `now()`]
+
+  Indexes {
+    (user_id, type, channel) [unique, name: "uq_notification_preferences_user_type_channel"]
   }
 }
 
@@ -257,3 +333,13 @@ Ref: cards.version_id > versions.id [delete: set null]
 
 Ref: comments.card_id > cards.id [delete: cascade]
 Ref: comments.user_id > users.id [delete: cascade]
+
+Ref: attachments.card_id > cards.id [delete: cascade]
+Ref: attachments.comment_id > comments.id [delete: cascade]
+
+Ref: notifications.recipient_user_id > users.id [delete: cascade]
+Ref: notifications.actor_user_id > users.id [delete: set null]
+Ref: notifications.board_id > boards.id [delete: cascade]
+Ref: notifications.card_id > cards.id [delete: cascade]
+
+Ref: notification_preferences.user_id > users.id [delete: cascade]

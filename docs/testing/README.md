@@ -17,6 +17,7 @@ Tài liệu này là **mục lục trung tâm** cho toàn bộ chiến lược t
 | [phase-3-services.md](./phase-3-services.md) | Unit test toàn bộ service (mock repository) | ⭐⭐ Cao nhất |
 | [phase-4-repositories.md](./phase-4-repositories.md) | Test repository (mock PrismaService) | Trung bình |
 | [phase-5-e2e.md](./phase-5-e2e.md) | E2E HTTP đầu-cuối trên Postgres thật | Trung bình |
+| [11-qa-test-matrix-demo.md](../plan/notifications/11-qa-test-matrix-demo.md) | Phase 6 – Notification: ma trận test, e2e REST/socket/preferences/cron (testcontainers Postgres + Redis), script QA/demo (`npm run demo:*`), hiệu năng, bảo mật | Trung bình |
 
 ---
 
@@ -61,7 +62,7 @@ Lý do: Phase 3 (service) cho giá trị cao nhất nên làm sớm ngay sau khi
 2. **Cấu trúc test:** theo **AAA** (Arrange → Act → Assert). Mỗi test khẳng định **một hành vi**.
 3. **Đặt tên:** `describe('<Class>')` → `describe('<method>')` → `it('should <behavior> when <condition>')`.
 4. **Mock:** dùng `mock<T>()` của `jest-mock-extended`; reset bằng `mockReset()` trong `beforeEach`.
-5. **Không test code chết:** `prisma.middleware.ts`, `shared/queue`, `shared/storage`, `common/upload` — đề xuất xóa trước (xem ghi chú từng phase).
+5. **Không test code chết:** `prisma.middleware.ts`, `shared/storage`, `common/upload` — đề xuất xóa trước (xem ghi chú từng phase).
 6. **Chạy test:**
    ```bash
    npm test                 # unit + integration

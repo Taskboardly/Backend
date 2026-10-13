@@ -1,4 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { BoardMemberRole } from '@prisma/client';
 import { BusinessException } from '@common/exceptions/business.exception';
 import { ErrorCode } from '@common/exceptions/error-code';
@@ -10,6 +11,11 @@ import {
 import { IssueTypesService } from '@modules/issue-types/issue-types.service';
 import { VersionsService } from '@modules/versions/versions.service';
 import { AttachmentsService } from '@modules/attachments/attachments.service';
+import {
+  CardEventSnapshot,
+  NOTIFICATION_EVENTS,
+  emitNotificationEvent,
+} from '@modules/notifications/notification-events';
 import { UploadedFile } from '@common/upload';
 import {
   CreateCardDto,
@@ -43,6 +49,7 @@ export class CardsService {
     private readonly versionsService: VersionsService,
     private readonly attachmentsService: AttachmentsService,
     private readonly cardHistoryService: CardHistoryService,
+    private readonly eventEmitter: EventEmitter2,
   ) {}
 
   async create(
@@ -83,6 +90,20 @@ export class CardsService {
       user.userId,
     );
     const card = await this.cardsRepository.create(dto, user.userId, prepared);
+
+    // Tự gán mình khi tạo → không emit (người tạo = actor, không còn ai cần biết).
+    if (card.assigneeUserId !== null && card.assigneeUserId !== user.userId) {
+      emitNotificationEvent(
+        this.eventEmitter,
+        NOTIFICATION_EVENTS.CARD_ASSIGNED,
+        {
+          card: this.toCardEventSnapshot(card),
+          actorUserId: user.userId,
+          assigneeUserId: card.assigneeUserId,
+        },
+      );
+    }
+
     return this.toCardResponse(card);
   }
 
@@ -127,25 +148,26 @@ export class CardsService {
       );
     }
 
-    await this.cardsRepository.update(
-      id,
-      dto,
-      nextColumnId !== card.columnId,
-    );
+    await this.cardsRepository.update(id, dto, nextColumnId !== card.columnId);
     await this.attachmentsService.removeFromCard(id, dto.removeAttachmentIds);
     await this.attachmentsService.addFilesToCard(id, files, user.userId);
 
     const updated = await this.cardsRepository.findActiveById(id);
     if (!updated) {
-      throw new BusinessException(ErrorCode.CARD_NOT_FOUND, HttpStatus.NOT_FOUND);
+      throw new BusinessException(
+        ErrorCode.CARD_NOT_FOUND,
+        HttpStatus.NOT_FOUND,
+      );
     }
 
-    await this.cardHistoryService.recordCardUpdate(
+    const changedFields = await this.cardHistoryService.recordCardUpdate(
       id,
       user.userId,
       card,
       updated,
     );
+
+    this.emitCardUpdated(user.userId, card, updated, changedFields);
 
     return this.toCardResponse(updated);
   }
@@ -205,6 +227,21 @@ export class CardsService {
 
     await this.ensureMoveCardsBelongToColumns(card.boardId, dto);
     await this.cardsRepository.move(dto);
+
+    if (dto.prevColumnId !== dto.nextColumnId) {
+      emitNotificationEvent(
+        this.eventEmitter,
+        NOTIFICATION_EVENTS.CARD_STATUS_CHANGED,
+        {
+          // `card` đọc trước khi move → snapshot trạng thái SAU bằng cách
+          // override columnId = nextColumnId (D37).
+          card: this.toCardEventSnapshot(card, dto.nextColumnId),
+          actorUserId: user.userId,
+          fromColumnId: dto.prevColumnId,
+          toColumnId: dto.nextColumnId,
+        },
+      );
+    }
 
     return { updateResult: 'Successfully!' };
   }
@@ -380,6 +417,62 @@ export class CardsService {
     return date === null || date === undefined
       ? undefined
       : date.toISOString().slice(0, 10);
+  }
+
+  /** Snapshot cho payload event: chỉ id + field đã có trong cardDetailSelect, không query thêm. */
+  private toCardEventSnapshot(
+    card: CardRecord,
+    columnId: number = card.columnId,
+  ): CardEventSnapshot {
+    return {
+      cardId: card.id,
+      boardId: card.boardId,
+      cardCode: card.cardCode,
+      title: card.title,
+      columnId,
+      assigneeUserId: card.assigneeUserId,
+      // cardDetailSelect không có scalar createdByUserId; create() luôn set
+      // createdByUserId = registeredByUserId = userId nên fallback là đúng.
+      createdByUserId: card.createdBy?.id ?? card.registeredByUserId ?? null,
+    };
+  }
+
+  /**
+   * D02: một request update = tối đa MỘT event card.updated mang toàn bộ
+   * thay đổi; listener (phần 03) chọn NotificationType theo ưu tiên.
+   * So assignee theo id (không theo changedFields) vì delta so displayName.
+   */
+  private emitCardUpdated(
+    actorUserId: number,
+    before: CardRecord,
+    after: CardRecord,
+    changedFields: string[],
+  ): void {
+    const assigneeChanged = before.assigneeUserId !== after.assigneeUserId;
+    const columnChanged = before.columnId !== after.columnId;
+
+    if (!assigneeChanged && !columnChanged && changedFields.length === 0) {
+      return;
+    }
+
+    emitNotificationEvent(this.eventEmitter, NOTIFICATION_EVENTS.CARD_UPDATED, {
+      card: this.toCardEventSnapshot(after),
+      actorUserId,
+      changes: {
+        ...(assigneeChanged
+          ? {
+              assigneeUserId: {
+                from: before.assigneeUserId,
+                to: after.assigneeUserId,
+              },
+            }
+          : {}),
+        ...(columnChanged
+          ? { columnId: { from: before.columnId, to: after.columnId } }
+          : {}),
+        changedFields,
+      },
+    });
   }
 
   private toCardResponse(card: CardRecord): CardResponseDto {

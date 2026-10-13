@@ -3,7 +3,9 @@ import {
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { mock, MockProxy } from 'jest-mock-extended';
+import { NOTIFICATION_EVENTS } from '@modules/notifications/notification-events';
 import { CardsService } from '@modules/cards/cards.service';
 import { AttachmentsService } from '@modules/attachments/attachments.service';
 import { BOARD_CONTRIBUTOR_ROLES } from '@modules/boards/board-access.service';
@@ -17,8 +19,11 @@ describe('CommentsService', () => {
   let commentsRepository: MockProxy<CommentsRepository>;
   let cardsService: MockProxy<CardsService>;
   let attachmentsService: MockProxy<AttachmentsService>;
+  let eventEmitter: MockProxy<EventEmitter2>;
 
   beforeEach(() => {
+    eventEmitter = mock<EventEmitter2>();
+    eventEmitter.emit.mockReturnValue(true);
     commentsRepository = mock<CommentsRepository>();
     cardsService = mock<CardsService>();
     attachmentsService = mock<AttachmentsService>();
@@ -36,6 +41,7 @@ describe('CommentsService', () => {
       commentsRepository,
       cardsService,
       attachmentsService,
+      eventEmitter,
     );
   });
 
@@ -65,10 +71,7 @@ describe('CommentsService', () => {
         1,
         BOARD_CONTRIBUTOR_ROLES,
       );
-      expect(attachmentsService.uploadFiles).toHaveBeenCalledWith(
-        undefined,
-        7,
-      );
+      expect(attachmentsService.uploadFiles).toHaveBeenCalledWith(undefined, 7);
       expect(commentsRepository.create).toHaveBeenCalledWith(1, 7, 'Hello', []);
       expect(result).toEqual({
         id: record.id,
@@ -356,6 +359,108 @@ describe('CommentsService', () => {
       expect(result).toEqual({
         deleteResult: 'Comment deleted successfully!',
       });
+    });
+  });
+
+  describe('notification events', () => {
+    const user = makeJwtPayload({ userId: 7 });
+
+    it('should emit comment.created with the excerpt, boardId and mentioned user codes', async () => {
+      const content = 'Hello @U-000001 and @U-000002';
+      cardsService.ensureCardAccessible.mockResolvedValue(9);
+      commentsRepository.create.mockResolvedValue(
+        makeCommentRecord({ id: 5, cardId: 1, content }),
+      );
+
+      await service.create(user, 1, { content });
+
+      expect(eventEmitter.emit).toHaveBeenCalledTimes(1);
+      expect(eventEmitter.emit).toHaveBeenCalledWith(
+        NOTIFICATION_EVENTS.COMMENT_CREATED,
+        {
+          commentId: 5,
+          cardId: 1,
+          boardId: 9,
+          actorUserId: 7,
+          excerpt: content,
+          mentionedUserCodes: ['U-000001', 'U-000002'],
+        },
+      );
+    });
+
+    it('should emit with an empty excerpt and no mentions when the comment only has files', async () => {
+      cardsService.ensureCardAccessible.mockResolvedValue(9);
+      commentsRepository.create.mockResolvedValue(
+        makeCommentRecord({ id: 6, cardId: 1, content: '' }),
+      );
+      const file = { originalname: 'a.png' } as any;
+
+      await service.create(user, 1, {}, [file]);
+
+      expect(eventEmitter.emit).toHaveBeenCalledWith(
+        NOTIFICATION_EVENTS.COMMENT_CREATED,
+        expect.objectContaining({ excerpt: '', mentionedUserCodes: [] }),
+      );
+    });
+
+    it('should not emit when the comment has neither content nor files', async () => {
+      cardsService.ensureCardAccessible.mockResolvedValue(9);
+
+      await expect(service.create(user, 1, {})).rejects.toThrow(
+        BadRequestException,
+      );
+      expect(eventEmitter.emit).not.toHaveBeenCalled();
+    });
+
+    it('should not emit when the card is not accessible', async () => {
+      cardsService.ensureCardAccessible.mockRejectedValue(
+        new NotFoundException('Card not found'),
+      );
+
+      await expect(service.create(user, 1, { content: 'x' })).rejects.toThrow(
+        NotFoundException,
+      );
+      expect(eventEmitter.emit).not.toHaveBeenCalled();
+    });
+
+    it('should not emit when the repository create fails', async () => {
+      cardsService.ensureCardAccessible.mockResolvedValue(9);
+      commentsRepository.create.mockRejectedValue(new Error('db down'));
+
+      await expect(service.create(user, 1, { content: 'x' })).rejects.toThrow(
+        'db down',
+      );
+      expect(eventEmitter.emit).not.toHaveBeenCalled();
+    });
+
+    it('should still resolve when the emitter throws', async () => {
+      cardsService.ensureCardAccessible.mockResolvedValue(9);
+      commentsRepository.create.mockResolvedValue(
+        makeCommentRecord({ id: 5, cardId: 1, content: 'x' }),
+      );
+      eventEmitter.emit.mockImplementation(() => {
+        throw new Error('listener boom');
+      });
+
+      await expect(
+        service.create(user, 1, { content: 'x' }),
+      ).resolves.toBeDefined();
+    });
+
+    it('should not emit on update or remove', async () => {
+      const record = makeCommentRecord({ id: 5, userId: 7, content: 'old' });
+      commentsRepository.findActiveById.mockResolvedValue(record);
+      commentsRepository.update.mockResolvedValue(undefined as never);
+      commentsRepository.findActiveOwnershipById.mockResolvedValue({
+        id: 5,
+        userId: 7,
+      } as any);
+      commentsRepository.softDelete.mockResolvedValue(undefined as never);
+
+      await service.update(user, 5, { content: 'new' });
+      await service.remove(user, 5);
+
+      expect(eventEmitter.emit).not.toHaveBeenCalled();
     });
   });
 });

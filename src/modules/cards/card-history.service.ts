@@ -37,18 +37,24 @@ export class CardHistoryService {
    *
    * Audit là hành động phụ: lỗi ở đây chỉ được log, không được ném ra
    * để làm fail request update chính.
+   *
+   * Trả về danh sách field đã đổi (key của `toDiffable`); `[]` khi không có
+   * delta. Vẫn trả key ngay cả khi ghi comment SYSTEM lỗi, để CardsService
+   * phát domain event cho Notification (D03).
    */
   async recordCardUpdate(
     cardId: number,
     actorUserId: number,
     before: CardSnapshot,
     after: CardSnapshot,
-  ): Promise<void> {
+  ): Promise<string[]> {
     const delta = differ.diff(this.toDiffable(before), this.toDiffable(after));
 
     if (!delta) {
-      return;
+      return [];
     }
+
+    const changedFields = Object.keys(delta).filter((key) => key !== '_t');
 
     try {
       await this.commentsRepository.create(
@@ -64,6 +70,8 @@ export class CardHistoryService {
         error instanceof Error ? error.stack : String(error),
       );
     }
+
+    return changedFields;
   }
 
   // Key phải là tên field ổn định, không phụ thuộc ngôn ngữ — FE map key

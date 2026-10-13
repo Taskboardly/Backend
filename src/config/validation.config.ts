@@ -1,6 +1,16 @@
 import Joi from 'joi';
 import { AppEnv } from '@common/enums/app-env.enum';
 
+/** Joi không có rule timezone; Intl ném RangeError khi tên IANA sai. */
+const timeZone: Joi.CustomValidator<string> = (value, helpers) => {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: value });
+    return value;
+  } catch {
+    return helpers.error('any.invalid');
+  }
+};
+
 export const validationSchema = Joi.object({
   NODE_ENV: Joi.string()
     .valid(AppEnv.Development, AppEnv.Production, AppEnv.Test)
@@ -45,6 +55,29 @@ export const validationSchema = Joi.object({
   JWT_REFRESH_EXPIRES_IN: Joi.string().default('7d'),
   REDIS_HOST: Joi.string().default('localhost'),
   REDIS_PORT: Joi.number().port().default(6379),
+  SOCKET_PATH: Joi.string()
+    .pattern(/^\/\S*$/)
+    .default('/socket.io'),
+  SOCKET_MAX_SOCKETS_PER_USER: Joi.number()
+    .integer()
+    .min(1)
+    .max(100)
+    .default(10),
+  SOCKET_REDIS_ADAPTER_ENABLED: Joi.boolean().default(false),
+  NOTIFICATION_EMAIL_ENABLED: Joi.string()
+    .valid('true', 'false')
+    .default('true'),
+  NOTIFICATION_WORKER_ENABLED: Joi.string()
+    .valid('true', 'false')
+    .default('true'),
+  NOTIFICATION_DIGEST_CRON: Joi.string().default('0 8 * * *'),
+  NOTIFICATION_DUE_CRON: Joi.string().default('0 8 * * *'),
+  NOTIFICATION_CLEANUP_CRON: Joi.string().default('0 3 * * 0'),
+  NOTIFICATION_CRON_TIMEZONE: Joi.string()
+    .custom(timeZone)
+    .default('Asia/Ho_Chi_Minh'),
+  NOTIFICATION_RETENTION_DAYS: Joi.number().integer().min(1).default(90),
+  BULL_BOARD_ENABLED: Joi.string().valid('true', 'false').default('false'),
   AI_PROVIDER: Joi.string().valid('claude').default('claude'),
   // Để trống được: app vẫn boot, endpoint AI sẽ báo AI_NOT_CONFIGURED.
   ANTHROPIC_API_KEY: Joi.string().allow('').optional(),
