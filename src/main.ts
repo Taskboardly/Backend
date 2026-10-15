@@ -13,6 +13,11 @@ import { TimeoutInterceptor } from '@common/interceptors/timeout.interceptor';
 import { ResponseInterceptor } from '@common/interceptors/response.interceptor';
 import { FileLogger } from '@common/logger';
 import { AppEnv } from '@common/enums/app-env.enum';
+import { resolveCorsOrigin } from '@common/utils/cors.util';
+import { SocketIoAdapter } from '@modules/notifications/socket/socket-io.adapter';
+import { RedisIoAdapter } from '@modules/notifications/socket/redis-io.adapter';
+import { setupBullBoard } from '@modules/notifications/jobs/bull-board.setup';
+import { RedisService } from '@shared/redis/redis.service';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
@@ -29,12 +34,23 @@ async function bootstrap() {
   const corsOrigins = configService.get<string[]>('app.corsOrigins', []);
   const uploadDir = configService.get<string>('storage.uploadDir', 'uploads');
   const normalizedPrefix = apiPrefix.replace(/^\/+|\/+$/g, '');
-  const corsOrigin =
-    nodeEnv === AppEnv.Production
-      ? corsOrigins
-      : corsOrigins.length > 0
-        ? corsOrigins
-        : true;
+  const corsOrigin = resolveCorsOrigin(nodeEnv, corsOrigins);
+
+  // Socket.IO dùng chung HTTP server/port; path + cors đọc từ ConfigService,
+  // phải gọi trước app.listen() vì gateway được gắn trong app.init().
+  app.useWebSocketAdapter(new SocketIoAdapter(app, configService));
+
+  // Phần 10: Redis adapter cho Socket.IO khi chạy nhiều instance. Phải gắn TRƯỚC
+  // app.listen() vì gateway được khởi tạo lúc init; connect lỗi → giữ adapter in-memory.
+  if (configService.get<boolean>('socket.redisAdapterEnabled', false)) {
+    const redisIoAdapter = new RedisIoAdapter(app, configService);
+    const connected = await redisIoAdapter.connectToRedis(
+      app.get(RedisService),
+    );
+    if (connected) {
+      app.useWebSocketAdapter(redisIoAdapter);
+    }
+  }
 
   // Serve uploaded files (attachments) at /uploads — outside the API prefix.
   app.useStaticAssets(join(process.cwd(), uploadDir), {
@@ -72,6 +88,12 @@ async function bootstrap() {
   );
   setupSwagger(app, {
     enabled: nodeEnv !== AppEnv.Production,
+  });
+  // Phải trước listen: Nest đã đăng ký handler 404 lúc init, app.use sau đó không được gọi.
+  await setupBullBoard(app, {
+    enabled:
+      nodeEnv !== AppEnv.Production &&
+      configService.get<boolean>('notification.bullBoardEnabled', false),
   });
 
   await app.listen(port);

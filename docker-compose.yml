@@ -24,6 +24,55 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${DOCKER_POSTGRES_HOST:-postgres}:5432/${POSTGRES_DB}?schema=${POSTGRES_SCHEMA:-public}
       REDIS_HOST: ${DOCKER_REDIS_HOST:-redis}
       REDIS_PORT: 6379
+      # false = container này chỉ chạy API; worker (email + cron) chạy ở api-worker (profile worker)
+      NOTIFICATION_WORKER_ENABLED: ${NOTIFICATION_WORKER_ENABLED:-true}
+      # true khi chạy >= 2 instance (api + api-worker cũng tính): Socket.IO emit xuyên instance qua Redis
+      SOCKET_REDIS_ADAPTER_ENABLED: ${SOCKET_REDIS_ADAPTER_ENABLED:-false}
+      NOTIFICATION_DUE_CRON: ${NOTIFICATION_DUE_CRON:-0 8 * * *}
+      NOTIFICATION_CLEANUP_CRON: ${NOTIFICATION_CLEANUP_CRON:-0 3 * * 0}
+      NOTIFICATION_CRON_TIMEZONE: ${NOTIFICATION_CRON_TIMEZONE:-Asia/Ho_Chi_Minh}
+      NOTIFICATION_RETENTION_DAYS: ${NOTIFICATION_RETENTION_DAYS:-90}
+      # Bull Board chỉ dành cho dev local (npm run start:dev), không bật trong container
+      BULL_BOARD_ENABLED: "false"
+    volumes:
+      - uploads_data:/app/uploads
+      - logs_data:/app/logs
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # Worker riêng (email + cron). Không chạy mặc định: `docker compose --profile worker up -d`
+  # và đặt NOTIFICATION_WORKER_ENABLED=false trong .env cho `api`. api đã migrate; worker chỉ chạy app.
+  api-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: be_02_api_worker
+    profiles: ["worker"]
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      PORT: 3000
+      POSTGRES_HOST: ${DOCKER_POSTGRES_HOST:-postgres}
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_SCHEMA: ${POSTGRES_SCHEMA:-public}
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${DOCKER_POSTGRES_HOST:-postgres}:5432/${POSTGRES_DB}?schema=${POSTGRES_SCHEMA:-public}
+      REDIS_HOST: ${DOCKER_REDIS_HOST:-redis}
+      REDIS_PORT: 6379
+      NOTIFICATION_WORKER_ENABLED: "true"
+      SOCKET_REDIS_ADAPTER_ENABLED: ${SOCKET_REDIS_ADAPTER_ENABLED:-false}
+      NOTIFICATION_DUE_CRON: ${NOTIFICATION_DUE_CRON:-0 8 * * *}
+      NOTIFICATION_CLEANUP_CRON: ${NOTIFICATION_CLEANUP_CRON:-0 3 * * 0}
+      NOTIFICATION_CRON_TIMEZONE: ${NOTIFICATION_CRON_TIMEZONE:-Asia/Ho_Chi_Minh}
+      NOTIFICATION_RETENTION_DAYS: ${NOTIFICATION_RETENTION_DAYS:-90}
+      BULL_BOARD_ENABLED: "false"
+    command: ["node", "dist/main.js"]
     volumes:
       - uploads_data:/app/uploads
       - logs_data:/app/logs

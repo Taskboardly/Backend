@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "fe",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": ["-c", "cd /home/hiunt/Documents/Hiu/Backlog/FE && pnpm dev"],
+      "port": 3000
+    }
+  ]
+}

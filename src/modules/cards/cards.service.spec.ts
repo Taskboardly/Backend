@@ -1,5 +1,7 @@
 import { mock, MockProxy } from 'jest-mock-extended';
 import { HttpStatus } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { NOTIFICATION_EVENTS } from '@modules/notifications/notification-events';
 import { Priority } from '@common/enums/priority.enum';
 import { BusinessException } from '@common/exceptions/business.exception';
 import { ErrorCode } from '@common/exceptions/error-code';
@@ -11,7 +13,10 @@ import { CardsService } from './cards.service';
 import { CardHistoryService } from './card-history.service';
 import { CardsRepository } from './repositories/cards.repository';
 import { CreateCardDto, MoveCardDto, UpdateCardDto } from './dto/card.dto';
-import { makeCardRecord, makeCardUser } from '../../../test/factories/card.factory';
+import {
+  makeCardRecord,
+  makeCardUser,
+} from '../../../test/factories/card.factory';
 import { makeJwtPayload } from '../../../test/factories/jwt-payload.factory';
 
 describe('CardsService', () => {
@@ -22,6 +27,7 @@ describe('CardsService', () => {
   let versionsService: MockProxy<VersionsService>;
   let attachmentsService: MockProxy<AttachmentsService>;
   let cardHistoryService: MockProxy<CardHistoryService>;
+  let eventEmitter: MockProxy<EventEmitter2>;
 
   const user = makeJwtPayload({ userId: 42 });
 
@@ -32,7 +38,9 @@ describe('CardsService', () => {
     versionsService = mock<VersionsService>();
     attachmentsService = mock<AttachmentsService>();
     cardHistoryService = mock<CardHistoryService>();
-    cardHistoryService.recordCardUpdate.mockResolvedValue(undefined);
+    cardHistoryService.recordCardUpdate.mockResolvedValue([]);
+    eventEmitter = mock<EventEmitter2>();
+    eventEmitter.emit.mockReturnValue(true);
     attachmentsService.uploadFiles.mockResolvedValue([]);
     attachmentsService.addFilesToCard.mockResolvedValue([]);
     attachmentsService.removeFromCard.mockResolvedValue(undefined);
@@ -50,6 +58,7 @@ describe('CardsService', () => {
       versionsService,
       attachmentsService,
       cardHistoryService,
+      eventEmitter,
     );
   });
 
@@ -76,7 +85,9 @@ describe('CardsService', () => {
       cardsRepository.findActiveColumnByBoard.mockResolvedValue(null);
 
       await expect(service.create(user, baseDto)).rejects.toMatchObject({
-        response: expect.objectContaining({ errorCode: ErrorCode.COLUMN_NOT_FOUND }),
+        response: expect.objectContaining({
+          errorCode: ErrorCode.COLUMN_NOT_FOUND,
+        }),
         status: HttpStatus.NOT_FOUND,
       });
     });
@@ -92,7 +103,9 @@ describe('CardsService', () => {
           dueDate: '2026-05-25',
         }),
       ).rejects.toMatchObject({
-        response: expect.objectContaining({ errorCode: ErrorCode.INVALID_DATE_RANGE }),
+        response: expect.objectContaining({
+          errorCode: ErrorCode.INVALID_DATE_RANGE,
+        }),
         status: HttpStatus.BAD_REQUEST,
       });
     });
@@ -176,8 +189,12 @@ describe('CardsService', () => {
       boardAccessService.ensureMember.mockResolvedValue(undefined as never);
       cardsRepository.findActiveColumnByBoard.mockResolvedValue({ id: 2 });
       cardsRepository.countActiveBoardMember.mockResolvedValue(1);
-      issueTypesService.ensureBelongsToBoard.mockResolvedValue(undefined as never);
-      versionsService.ensureBelongsToBoard.mockResolvedValue(undefined as never);
+      issueTypesService.ensureBelongsToBoard.mockResolvedValue(
+        undefined as never,
+      );
+      versionsService.ensureBelongsToBoard.mockResolvedValue(
+        undefined as never,
+      );
       const record: any = makeCardRecord({
         id: 10,
         assigneeUserId: 7,
@@ -213,7 +230,9 @@ describe('CardsService', () => {
       cardsRepository.findActiveById.mockResolvedValue(null);
 
       await expect(service.findOne(user, 1)).rejects.toMatchObject({
-        response: expect.objectContaining({ errorCode: ErrorCode.CARD_NOT_FOUND }),
+        response: expect.objectContaining({
+          errorCode: ErrorCode.CARD_NOT_FOUND,
+        }),
         status: HttpStatus.NOT_FOUND,
       });
       expect(boardAccessService.ensureMember).not.toHaveBeenCalled();
@@ -257,7 +276,9 @@ describe('CardsService', () => {
       await expect(
         service.update(user, 1, { title: 'New title' }),
       ).rejects.toMatchObject({
-        response: expect.objectContaining({ errorCode: ErrorCode.CARD_NOT_FOUND }),
+        response: expect.objectContaining({
+          errorCode: ErrorCode.CARD_NOT_FOUND,
+        }),
       });
     });
 
@@ -290,7 +311,9 @@ describe('CardsService', () => {
       await expect(
         service.update(user, record.id, { columnId: 99 }),
       ).rejects.toMatchObject({
-        response: expect.objectContaining({ errorCode: ErrorCode.COLUMN_NOT_FOUND }),
+        response: expect.objectContaining({
+          errorCode: ErrorCode.COLUMN_NOT_FOUND,
+        }),
       });
     });
 
@@ -323,7 +346,9 @@ describe('CardsService', () => {
       await expect(
         service.update(user, record.id, { title: 'New title' }),
       ).rejects.toMatchObject({
-        response: expect.objectContaining({ errorCode: ErrorCode.INVALID_DATE_RANGE }),
+        response: expect.objectContaining({
+          errorCode: ErrorCode.INVALID_DATE_RANGE,
+        }),
       });
     });
 
@@ -341,7 +366,9 @@ describe('CardsService', () => {
       await expect(
         service.update(user, record.id, { dueDate: '2026-04-01' }),
       ).rejects.toMatchObject({
-        response: expect.objectContaining({ errorCode: ErrorCode.INVALID_DATE_RANGE }),
+        response: expect.objectContaining({
+          errorCode: ErrorCode.INVALID_DATE_RANGE,
+        }),
       });
     });
 
@@ -415,7 +442,10 @@ describe('CardsService', () => {
 
     it('should update the card and map the result to a response dto on success', async () => {
       const record: any = makeCardRecord({ columnId: 3 });
-      const updated: any = makeCardRecord({ columnId: 3, title: 'Updated title' });
+      const updated: any = makeCardRecord({
+        columnId: 3,
+        title: 'Updated title',
+      });
       cardsRepository.findActiveById
         .mockResolvedValueOnce(record)
         .mockResolvedValueOnce(updated);
@@ -426,7 +456,11 @@ describe('CardsService', () => {
       const dto: UpdateCardDto = { title: 'Updated title' };
       const result = await service.update(user, record.id, dto);
 
-      expect(cardsRepository.update).toHaveBeenCalledWith(record.id, dto, false);
+      expect(cardsRepository.update).toHaveBeenCalledWith(
+        record.id,
+        dto,
+        false,
+      );
       expect(result.title).toBe('Updated title');
     });
 
@@ -468,6 +502,7 @@ describe('CardsService', () => {
         service.update(user, record.id, { title: 'Updated' }),
       ).rejects.toThrow('db down');
       expect(cardHistoryService.recordCardUpdate).not.toHaveBeenCalled();
+      expect(eventEmitter.emit).not.toHaveBeenCalled();
     });
 
     it('should upload new files and remove requested attachments', async () => {
@@ -506,7 +541,9 @@ describe('CardsService', () => {
       await expect(
         service.update(user, record.id, { title: 'Updated' }),
       ).rejects.toMatchObject({
-        response: expect.objectContaining({ errorCode: ErrorCode.CARD_NOT_FOUND }),
+        response: expect.objectContaining({
+          errorCode: ErrorCode.CARD_NOT_FOUND,
+        }),
       });
     });
   });
@@ -558,7 +595,9 @@ describe('CardsService', () => {
       cardsRepository.findActiveById.mockResolvedValue(null);
 
       await expect(service.move(user, baseDto)).rejects.toMatchObject({
-        response: expect.objectContaining({ errorCode: ErrorCode.CARD_NOT_FOUND }),
+        response: expect.objectContaining({
+          errorCode: ErrorCode.CARD_NOT_FOUND,
+        }),
       });
     });
 
@@ -571,7 +610,9 @@ describe('CardsService', () => {
         .mockResolvedValueOnce({ id: 20, boardId: 1 });
 
       await expect(service.move(user, baseDto)).rejects.toMatchObject({
-        response: expect.objectContaining({ errorCode: ErrorCode.COLUMN_NOT_FOUND }),
+        response: expect.objectContaining({
+          errorCode: ErrorCode.COLUMN_NOT_FOUND,
+        }),
       });
     });
 
@@ -584,7 +625,9 @@ describe('CardsService', () => {
         .mockResolvedValueOnce({ id: 20, boardId: 1 });
 
       await expect(service.move(user, baseDto)).rejects.toMatchObject({
-        response: expect.objectContaining({ errorCode: ErrorCode.COLUMN_NOT_FOUND }),
+        response: expect.objectContaining({
+          errorCode: ErrorCode.COLUMN_NOT_FOUND,
+        }),
       });
     });
 
@@ -597,7 +640,9 @@ describe('CardsService', () => {
         .mockResolvedValueOnce(null);
 
       await expect(service.move(user, baseDto)).rejects.toMatchObject({
-        response: expect.objectContaining({ errorCode: ErrorCode.COLUMN_NOT_FOUND }),
+        response: expect.objectContaining({
+          errorCode: ErrorCode.COLUMN_NOT_FOUND,
+        }),
       });
     });
 
@@ -610,7 +655,9 @@ describe('CardsService', () => {
         .mockResolvedValueOnce({ id: 20, boardId: 999 });
 
       await expect(service.move(user, baseDto)).rejects.toMatchObject({
-        response: expect.objectContaining({ errorCode: ErrorCode.COLUMN_NOT_FOUND }),
+        response: expect.objectContaining({
+          errorCode: ErrorCode.COLUMN_NOT_FOUND,
+        }),
       });
     });
 
@@ -726,7 +773,9 @@ describe('CardsService', () => {
           prevCards: [{ id: 2, position: 0 }],
         };
         cardsRepository.countCardsInColumn.mockResolvedValue(0 as never);
-        cardsRepository.countNextColumnCardsForMove.mockResolvedValue(1 as never);
+        cardsRepository.countNextColumnCardsForMove.mockResolvedValue(
+          1 as never,
+        );
 
         await expect(service.move(user, dto)).rejects.toMatchObject({
           response: expect.objectContaining({
@@ -742,7 +791,9 @@ describe('CardsService', () => {
         setupColumns();
 
         cardsRepository.countCardsInColumn.mockResolvedValue(0 as never);
-        cardsRepository.countNextColumnCardsForMove.mockResolvedValue(0 as never);
+        cardsRepository.countNextColumnCardsForMove.mockResolvedValue(
+          0 as never,
+        );
 
         await expect(service.move(user, baseDto)).rejects.toMatchObject({
           response: expect.objectContaining({
@@ -757,7 +808,9 @@ describe('CardsService', () => {
         boardAccessService.ensureMember.mockResolvedValue(undefined as never);
         setupColumns();
         cardsRepository.countCardsInColumn.mockResolvedValue(0 as never);
-        cardsRepository.countNextColumnCardsForMove.mockResolvedValue(1 as never);
+        cardsRepository.countNextColumnCardsForMove.mockResolvedValue(
+          1 as never,
+        );
         cardsRepository.move.mockResolvedValue(undefined as never);
 
         const result = await service.move(user, baseDto);
@@ -772,10 +825,14 @@ describe('CardsService', () => {
     it('should throw CARD_NOT_FOUND when the card does not exist', async () => {
       cardsRepository.findActiveBoardId.mockResolvedValue(null);
 
-      await expect(service.ensureCardAccessible(user, 1)).rejects.toMatchObject({
-        response: expect.objectContaining({ errorCode: ErrorCode.CARD_NOT_FOUND }),
-        status: HttpStatus.NOT_FOUND,
-      });
+      await expect(service.ensureCardAccessible(user, 1)).rejects.toMatchObject(
+        {
+          response: expect.objectContaining({
+            errorCode: ErrorCode.CARD_NOT_FOUND,
+          }),
+          status: HttpStatus.NOT_FOUND,
+        },
+      );
       expect(boardAccessService.ensureMember).not.toHaveBeenCalled();
     });
 
@@ -787,7 +844,9 @@ describe('CardsService', () => {
       );
       boardAccessService.ensureMember.mockRejectedValue(error);
 
-      await expect(service.ensureCardAccessible(user, 1)).rejects.toThrow(error);
+      await expect(service.ensureCardAccessible(user, 1)).rejects.toThrow(
+        error,
+      );
     });
 
     it('should return the boardId on success', async () => {
@@ -797,8 +856,411 @@ describe('CardsService', () => {
       const result = await service.ensureCardAccessible(user, 1);
 
       expect(cardsRepository.findActiveBoardId).toHaveBeenCalledWith(1);
-      expect(boardAccessService.ensureMember).toHaveBeenCalledWith(3, user.userId);
+      expect(boardAccessService.ensureMember).toHaveBeenCalledWith(
+        3,
+        user.userId,
+      );
       expect(result).toBe(3);
+    });
+  });
+  describe('notification events', () => {
+    describe('create', () => {
+      const dto: CreateCardDto = { boardId: 1, columnId: 2, title: 'New card' };
+
+      const setupCreate = (record: any) => {
+        boardAccessService.ensureRole.mockResolvedValue(undefined as never);
+        cardsRepository.findActiveColumnByBoard.mockResolvedValue({ id: 2 });
+        cardsRepository.countActiveBoardMember.mockResolvedValue(1);
+        cardsRepository.create.mockResolvedValue(record);
+      };
+
+      it('should emit card.assigned with the card snapshot when the assignee differs from the actor', async () => {
+        const record: any = makeCardRecord({
+          id: 9,
+          boardId: 1,
+          columnId: 2,
+          cardCode: 'BLB-9',
+          title: 'New card',
+          assigneeUserId: 7,
+          assignee: makeCardUser({ id: 7 }),
+          createdBy: makeCardUser({ id: 42 }),
+          registeredByUserId: 42,
+        });
+        setupCreate(record);
+
+        await service.create(user, { ...dto, assigneeUserId: 7 });
+
+        expect(eventEmitter.emit).toHaveBeenCalledTimes(1);
+        expect(eventEmitter.emit).toHaveBeenCalledWith(
+          NOTIFICATION_EVENTS.CARD_ASSIGNED,
+          {
+            card: {
+              cardId: 9,
+              boardId: 1,
+              cardCode: 'BLB-9',
+              title: 'New card',
+              columnId: 2,
+              assigneeUserId: 7,
+              createdByUserId: 42,
+            },
+            actorUserId: 42,
+            assigneeUserId: 7,
+          },
+        );
+      });
+
+      it('should not emit when the card has no assignee', async () => {
+        setupCreate(makeCardRecord({ assigneeUserId: null }));
+
+        await service.create(user, dto);
+
+        expect(eventEmitter.emit).not.toHaveBeenCalled();
+      });
+
+      it('should not emit when the actor assigns the card to themselves', async () => {
+        setupCreate(makeCardRecord({ assigneeUserId: 42 }));
+
+        await service.create(user, { ...dto, assigneeUserId: 42 });
+
+        expect(eventEmitter.emit).not.toHaveBeenCalled();
+      });
+
+      it('should fall back to registeredByUserId for createdByUserId when createdBy is null', async () => {
+        setupCreate(
+          makeCardRecord({
+            assigneeUserId: 7,
+            createdBy: null,
+            registeredByUserId: 42,
+          }),
+        );
+
+        await service.create(user, { ...dto, assigneeUserId: 7 });
+
+        expect(eventEmitter.emit).toHaveBeenCalledWith(
+          NOTIFICATION_EVENTS.CARD_ASSIGNED,
+          expect.objectContaining({
+            card: expect.objectContaining({ createdByUserId: 42 }),
+          }),
+        );
+      });
+
+      it('should not emit when the repository create fails', async () => {
+        boardAccessService.ensureRole.mockResolvedValue(undefined as never);
+        cardsRepository.findActiveColumnByBoard.mockResolvedValue({ id: 2 });
+        cardsRepository.countActiveBoardMember.mockResolvedValue(1);
+        cardsRepository.create.mockRejectedValue(new Error('db down'));
+
+        await expect(
+          service.create(user, { ...dto, assigneeUserId: 7 }),
+        ).rejects.toThrow('db down');
+        expect(eventEmitter.emit).not.toHaveBeenCalled();
+      });
+
+      it('should still resolve when the emitter throws', async () => {
+        setupCreate(makeCardRecord({ assigneeUserId: 7 }));
+        eventEmitter.emit.mockImplementation(() => {
+          throw new Error('listener boom');
+        });
+
+        await expect(
+          service.create(user, { ...dto, assigneeUserId: 7 }),
+        ).resolves.toBeDefined();
+      });
+    });
+
+    describe('update', () => {
+      const setupUpdate = (
+        before: any,
+        after: any,
+        changedFields: string[],
+      ) => {
+        cardsRepository.findActiveById
+          .mockResolvedValueOnce(before)
+          .mockResolvedValueOnce(after);
+        boardAccessService.ensureRole.mockResolvedValue(undefined as never);
+        cardsRepository.findActiveColumnByBoard.mockResolvedValue({
+          id: after.columnId,
+        });
+        cardsRepository.countActiveBoardMember.mockResolvedValue(1);
+        cardsRepository.update.mockResolvedValue(after);
+        cardHistoryService.recordCardUpdate.mockResolvedValue(changedFields);
+      };
+
+      it('should emit a single card.updated with the assignee change when the assignee is set', async () => {
+        const before: any = makeCardRecord({
+          columnId: 3,
+          assigneeUserId: null,
+        });
+        const after: any = makeCardRecord({
+          id: 1,
+          boardId: 1,
+          columnId: 3,
+          cardCode: 'BLB-1',
+          title: 'Sample card',
+          assigneeUserId: 7,
+          createdBy: makeCardUser({ id: 42 }),
+        });
+        setupUpdate(before, after, ['assignee']);
+
+        await service.update(user, 1, { assigneeUserId: 7 });
+
+        expect(eventEmitter.emit).toHaveBeenCalledTimes(1);
+        expect(eventEmitter.emit).toHaveBeenCalledWith(
+          NOTIFICATION_EVENTS.CARD_UPDATED,
+          {
+            card: {
+              cardId: 1,
+              boardId: 1,
+              cardCode: 'BLB-1',
+              title: 'Sample card',
+              columnId: 3,
+              assigneeUserId: 7,
+              createdByUserId: 42,
+            },
+            actorUserId: 42,
+            changes: {
+              assigneeUserId: { from: null, to: 7 },
+              changedFields: ['assignee'],
+            },
+          },
+        );
+        const payload = eventEmitter.emit.mock.calls[0][1] as any;
+        expect(payload.changes.columnId).toBeUndefined();
+      });
+
+      it.each([
+        [1, 2],
+        [2, null],
+        [7, 42],
+      ])(
+        'should emit card.updated with from/to when the assignee changes %s → %s',
+        async (from, to) => {
+          const before: any = makeCardRecord({
+            columnId: 3,
+            assigneeUserId: from,
+          });
+          const after: any = makeCardRecord({
+            columnId: 3,
+            assigneeUserId: to,
+          });
+          setupUpdate(before, after, ['assignee']);
+
+          await service.update(user, 1, {
+            assigneeUserId: to ?? undefined,
+          } as UpdateCardDto);
+
+          expect(eventEmitter.emit).toHaveBeenCalledTimes(1);
+          expect(eventEmitter.emit).toHaveBeenCalledWith(
+            NOTIFICATION_EVENTS.CARD_UPDATED,
+            expect.objectContaining({
+              changes: expect.objectContaining({
+                assigneeUserId: { from, to },
+              }),
+            }),
+          );
+          expect(eventEmitter.emit).not.toHaveBeenCalledWith(
+            NOTIFICATION_EVENTS.CARD_ASSIGNED,
+            expect.anything(),
+          );
+        },
+      );
+
+      it('should still emit with the assignee change when history returns no changed fields', async () => {
+        const before: any = makeCardRecord({ columnId: 3, assigneeUserId: 1 });
+        const after: any = makeCardRecord({ columnId: 3, assigneeUserId: 2 });
+        setupUpdate(before, after, []);
+
+        await service.update(user, 1, { assigneeUserId: 2 });
+
+        expect(eventEmitter.emit).toHaveBeenCalledWith(
+          NOTIFICATION_EVENTS.CARD_UPDATED,
+          expect.objectContaining({
+            changes: { assigneeUserId: { from: 1, to: 2 }, changedFields: [] },
+          }),
+        );
+      });
+
+      it('should emit card.updated with the column change and never card.status-changed', async () => {
+        const before: any = makeCardRecord({ columnId: 3 });
+        const after: any = makeCardRecord({ columnId: 4 });
+        setupUpdate(before, after, ['status']);
+
+        await service.update(user, 1, { columnId: 4 });
+
+        expect(eventEmitter.emit).toHaveBeenCalledTimes(1);
+        expect(eventEmitter.emit).toHaveBeenCalledWith(
+          NOTIFICATION_EVENTS.CARD_UPDATED,
+          expect.objectContaining({
+            changes: {
+              columnId: { from: 3, to: 4 },
+              changedFields: ['status'],
+            },
+          }),
+        );
+      });
+
+      it('should emit exactly once with every change when several fields change together', async () => {
+        const before: any = makeCardRecord({ columnId: 3, assigneeUserId: 1 });
+        const after: any = makeCardRecord({
+          columnId: 4,
+          assigneeUserId: 7,
+          title: 'Renamed',
+        });
+        setupUpdate(before, after, ['title', 'status', 'assignee', 'dueDate']);
+
+        await service.update(user, 1, {
+          title: 'Renamed',
+          columnId: 4,
+          assigneeUserId: 7,
+          dueDate: '2026-12-01',
+        });
+
+        expect(eventEmitter.emit).toHaveBeenCalledTimes(1);
+        const payload = eventEmitter.emit.mock.calls[0][1] as any;
+        expect(payload.changes).toEqual({
+          assigneeUserId: { from: 1, to: 7 },
+          columnId: { from: 3, to: 4 },
+          changedFields: ['title', 'status', 'assignee', 'dueDate'],
+        });
+      });
+
+      it('should emit card.updated with only changedFields when a plain field changes', async () => {
+        const before: any = makeCardRecord({ columnId: 3 });
+        const after: any = makeCardRecord({ columnId: 3, title: 'Renamed' });
+        setupUpdate(before, after, ['title']);
+
+        await service.update(user, 1, { title: 'Renamed' });
+
+        expect(eventEmitter.emit).toHaveBeenCalledWith(
+          NOTIFICATION_EVENTS.CARD_UPDATED,
+          expect.objectContaining({ changes: { changedFields: ['title'] } }),
+        );
+      });
+
+      it('should not emit when nothing changed', async () => {
+        const record: any = makeCardRecord({ columnId: 3, assigneeUserId: 1 });
+        setupUpdate(record, record, []);
+
+        await service.update(user, 1, { title: record.title });
+
+        expect(eventEmitter.emit).not.toHaveBeenCalled();
+      });
+
+      it('should emit after the repository update and after the history was recorded', async () => {
+        const before: any = makeCardRecord({ columnId: 3 });
+        const after: any = makeCardRecord({ columnId: 3, title: 'Renamed' });
+        setupUpdate(before, after, ['title']);
+
+        await service.update(user, 1, { title: 'Renamed' });
+
+        const updateOrder = cardsRepository.update.mock.invocationCallOrder[0];
+        const historyOrder =
+          cardHistoryService.recordCardUpdate.mock.invocationCallOrder[0];
+        const emitOrder = eventEmitter.emit.mock.invocationCallOrder[0];
+        expect(updateOrder).toBeLessThan(historyOrder);
+        expect(historyOrder).toBeLessThan(emitOrder);
+      });
+
+      it('should still resolve when the emitter throws', async () => {
+        const before: any = makeCardRecord({ columnId: 3 });
+        const after: any = makeCardRecord({ columnId: 3, title: 'Renamed' });
+        setupUpdate(before, after, ['title']);
+        eventEmitter.emit.mockImplementation(() => {
+          throw new Error('listener boom');
+        });
+
+        await expect(
+          service.update(user, 1, { title: 'Renamed' }),
+        ).resolves.toBeDefined();
+      });
+    });
+
+    describe('move', () => {
+      const baseDto: MoveCardDto = {
+        currentCardId: 1,
+        prevColumnId: 10,
+        nextColumnId: 20,
+        prevCards: [],
+        nextCards: [{ id: 1, position: 0 }],
+      };
+
+      const setupMove = (dto: MoveCardDto, record: any) => {
+        cardsRepository.findActiveById.mockResolvedValue(record);
+        boardAccessService.ensureRole.mockResolvedValue(undefined as never);
+        cardsRepository.findActiveColumnWithBoard
+          .mockResolvedValueOnce({ id: dto.prevColumnId, boardId: 1 })
+          .mockResolvedValueOnce({ id: dto.nextColumnId, boardId: 1 });
+        cardsRepository.countCardsInColumn.mockResolvedValue(0 as never);
+        cardsRepository.countNextColumnCardsForMove.mockResolvedValue(
+          1 as never,
+        );
+        cardsRepository.move.mockResolvedValue(undefined as never);
+      };
+
+      it('should emit card.status-changed with the next column in the snapshot after the move', async () => {
+        const record: any = makeCardRecord({
+          id: 1,
+          boardId: 1,
+          columnId: 10,
+          cardCode: 'BLB-1',
+          assigneeUserId: 7,
+          createdBy: makeCardUser({ id: 5 }),
+        });
+        setupMove(baseDto, record);
+
+        await service.move(user, baseDto);
+
+        expect(eventEmitter.emit).toHaveBeenCalledTimes(1);
+        expect(eventEmitter.emit).toHaveBeenCalledWith(
+          NOTIFICATION_EVENTS.CARD_STATUS_CHANGED,
+          {
+            card: {
+              cardId: 1,
+              boardId: 1,
+              cardCode: 'BLB-1',
+              title: 'Sample card',
+              columnId: 20,
+              assigneeUserId: 7,
+              createdByUserId: 5,
+            },
+            actorUserId: 42,
+            fromColumnId: 10,
+            toColumnId: 20,
+          },
+        );
+        expect(cardsRepository.move.mock.invocationCallOrder[0]).toBeLessThan(
+          eventEmitter.emit.mock.invocationCallOrder[0],
+        );
+      });
+
+      it('should not emit when the card is reordered within the same column', async () => {
+        const dto: MoveCardDto = { ...baseDto, nextColumnId: 10 };
+        setupMove(dto, makeCardRecord({ boardId: 1, columnId: 10 }));
+
+        await service.move(user, dto);
+
+        expect(cardsRepository.move).toHaveBeenCalledTimes(1);
+        expect(eventEmitter.emit).not.toHaveBeenCalled();
+      });
+
+      it('should not emit when the repository move fails', async () => {
+        setupMove(baseDto, makeCardRecord({ boardId: 1, columnId: 10 }));
+        cardsRepository.move.mockRejectedValue(new Error('db down'));
+
+        await expect(service.move(user, baseDto)).rejects.toThrow('db down');
+        expect(eventEmitter.emit).not.toHaveBeenCalled();
+      });
+
+      it('should still resolve when the emitter throws', async () => {
+        setupMove(baseDto, makeCardRecord({ boardId: 1, columnId: 10 }));
+        eventEmitter.emit.mockImplementation(() => {
+          throw new Error('listener boom');
+        });
+
+        await expect(service.move(user, baseDto)).resolves.toEqual({
+          updateResult: 'Successfully!',
+        });
+      });
     });
   });
 });

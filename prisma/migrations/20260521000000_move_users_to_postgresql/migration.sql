@@ -1,18 +1,3 @@
--- Move user/auth storage back to PostgreSQL.
-CREATE TYPE "Role" AS ENUM ('USER', 'ADMIN');
-
-CREATE TABLE "users" (
-    "id" TEXT NOT NULL,
-    "email" TEXT NOT NULL,
-    "name" TEXT NOT NULL,
-    "password" TEXT NOT NULL,
-    "phone" TEXT,
-    "role" "Role" NOT NULL DEFAULT 'USER',
-    "isActive" BOOLEAN NOT NULL DEFAULT true,
-    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "updatedAt" TIMESTAMP(3) NOT NULL,
-
-    CONSTRAINT "users_pkey" PRIMARY KEY ("id")
-);
-
-CREATE UNIQUE INDEX "users_email_key" ON "users"("email");
+-- No-op. Nội dung cũ trùng với 20260521000000_add_users_table (cùng timestamp) và làm
+-- `prisma migrate deploy` trên DB rỗng lỗi `type "Role" already exists`.
+-- Giữ lại thư mục để cột migration_name trong _prisma_migrations của các DB đã apply không bị lệch.

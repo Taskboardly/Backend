@@ -1,6 +1,7 @@
 import { mock, MockProxy } from 'jest-mock-extended';
 import { HttpStatus } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { BusinessException } from '@common/exceptions/business.exception';
 import { ErrorCode } from '@common/exceptions/error-code';
 import * as cryptoUtil from '@common/utils/crypto.util';
@@ -25,6 +26,7 @@ describe('AuthService', () => {
   let configService: MockProxy<ConfigService>;
   let invitationsService: MockProxy<InvitationsService>;
   let emailProvider: MockProxy<EmailProvider>;
+  let eventEmitter: MockProxy<EventEmitter2>;
 
   beforeEach(() => {
     usersService = mock<UsersService>();
@@ -33,6 +35,8 @@ describe('AuthService', () => {
     configService = mock<ConfigService>();
     invitationsService = mock<InvitationsService>();
     emailProvider = mock<EmailProvider>();
+    eventEmitter = mock<EventEmitter2>();
+    eventEmitter.emit.mockReturnValue(true);
 
     service = new AuthService(
       usersService,
@@ -41,6 +45,7 @@ describe('AuthService', () => {
       configService,
       invitationsService,
       emailProvider,
+      eventEmitter,
     );
 
     // url.util reads from ConfigService; stub to deterministic strings so we
@@ -461,15 +466,30 @@ describe('AuthService', () => {
       await service.logout(undefined);
 
       expect(refreshTokenRepository.revokeByHash).not.toHaveBeenCalled();
+      expect(eventEmitter.emit).not.toHaveBeenCalled();
     });
 
-    it('should revoke the session by token hash when provided', async () => {
+    it('should revoke the session by token hash and emit user.session-ended when a session was revoked', async () => {
       tokenService.hashToken.mockReturnValue('hash');
+      refreshTokenRepository.revokeByHash.mockResolvedValue({ userId: 9 });
 
       await service.logout('rt');
 
       expect(tokenService.hashToken).toHaveBeenCalledWith('rt');
       expect(refreshTokenRepository.revokeByHash).toHaveBeenCalledWith('hash');
+      expect(eventEmitter.emit).toHaveBeenCalledWith('user.session-ended', {
+        userId: 9,
+        reason: 'LOGGED_OUT',
+      });
+    });
+
+    it('should not emit when the refresh token did not match an active session', async () => {
+      tokenService.hashToken.mockReturnValue('hash');
+      refreshTokenRepository.revokeByHash.mockResolvedValue(null);
+
+      await service.logout('rt');
+
+      expect(eventEmitter.emit).not.toHaveBeenCalled();
     });
   });
 

@@ -203,15 +203,18 @@ Seed tạo dữ liệu sau:
 
 | Entity | Chi tiết |
 |---|---|
-| User | `admin@example.com` / `Admin@123456` (ADMIN, đã verify) |
+| User | `admin@example.com` / `Admin@123456` (đã kích hoạt) |
+| User | `member@example.com` / `Member@123456` (đã kích hoạt, MEMBER của board PIPC) |
 | Board | `PIPC Board`, boardCode `PIPC`, type PUBLIC |
-| BoardMember | Admin → board PIPC (role ADMIN) |
+| BoardMember | Admin → board PIPC (role ADMIN); Member → board PIPC (role MEMBER) |
 | Columns | To Do, In Progress, Resolved, Closed (position 0-3) |
 | IssueTypes | Task, Bug |
 | Version | v1.0.0 |
 | Cards | PIPC-1 (To Do), PIPC-2 (In Progress) |
+| Notifications | 3 thông báo mẫu cho admin (actor Member): CARD_ASSIGNED, CARD_STATUS_CHANGED chưa đọc; CARD_UPDATED đã đọc |
+| NotificationPreference | admin tắt EMAIL cho CARD_UPDATED |
 
-Seed dùng `upsert` nên chạy lại nhiều lần không lỗi.
+Seed dùng `upsert` (notification kiểm tra tồn tại trước khi tạo) nên chạy lại nhiều lần không lỗi, không nhân đôi dữ liệu. Password trong bảng chỉ đúng với user do seed tạo; user đã tồn tại trước giữ nguyên password cũ.
 
 ## Reset database dev
 
@@ -230,6 +233,16 @@ npm run build
 ```
 
 > **Lưu ý:** Chỉ dùng cho database local/dev. Không dùng cho database production.
+>
+> `npx prisma migrate dev` đòi reset DB dev vì lịch sử/checksum migration có sẵn bị lệch (migration `20260628000000_add_board_workflow_settings` có trên DB dev nhưng không có trong repo, drift `users.role`). Luồng thường dùng là `npm run prisma:deploy` (đã nằm trong `npm run dev`); migration mới viết SQL tay bằng `npx prisma migrate diff --from-schema-datamodel <schema cũ> --to-schema-datamodel prisma/schema.prisma --script`.
+
+## Notification: worker, cron, Bull Board
+
+- Một process mặc định chạy cả API, Socket.IO (`/notifications`), worker email và cron (`NOTIFICATION_WORKER_ENABLED=true`). Chạy nhiều instance: bật `SOCKET_REDIS_ADAPTER_ENABLED=true` ở mọi instance và chỉ một instance (hoặc `docker compose --profile worker up -d` → `api-worker`) bật worker.
+- Cron `due-soon`/`overdue` (`NOTIFICATION_DUE_CRON`, 08:00 `NOTIFICATION_CRON_TIMEZONE`) và `cleanup` (`NOTIFICATION_CLEANUP_CRON`, `NOTIFICATION_RETENTION_DAYS`) đăng ký bằng BullMQ job scheduler khi worker bật.
+- Bull Board (dev): `BULL_BOARD_ENABLED=true` → `http://localhost:8017/queues` (đăng nhập FE trước hoặc gửi Bearer `accessToken`); không mount ở production.
+- `GET /api/v1/status` trả `notifications.sockets/worker/queues` để kiểm sau deploy.
+- Runbook đầy đủ (env, topology 1/N instance, sự cố): [docs/ops/notifications-runbook.md](docs/ops/notifications-runbook.md); kế hoạch và contract: [docs/plan/notifications/README.md](docs/plan/notifications/README.md).
 
 ## Smoke test
 
@@ -331,7 +344,7 @@ src/
   common/      decorator, guard, filter, interceptor, pipe, util, enum, constant
   database/    Prisma PostgreSQL connection module
   modules/     business domain modules
-  shared/      infrastructure services: mail, redis, storage, queue
+  shared/      infrastructure services: mail, redis, storage
   types/       shared TypeScript types
 ```
 

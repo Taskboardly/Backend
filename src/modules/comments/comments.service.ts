@@ -4,11 +4,16 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { JwtPayload } from '@/types/jwt-payload.type';
 import { BOARD_CONTRIBUTOR_ROLES } from '@modules/boards/board-access.service';
 import { CardsService } from '@modules/cards/cards.service';
 import { AttachmentsService } from '@modules/attachments/attachments.service';
 import { UploadedFile } from '@common/upload';
+import {
+  NOTIFICATION_EVENTS,
+  emitNotificationEvent,
+} from '@modules/notifications/notification-events';
 import {
   CreateCommentDto,
   ListCommentsQueryDto,
@@ -20,6 +25,7 @@ import {
   DeleteCommentResponseDto,
 } from './dto/comment-response.dto';
 import { CommentsRepository } from './repositories/comments.repository';
+import { buildCommentExcerpt, parseMentionedUserCodes } from './comments.utils';
 
 type CommentRecord = NonNullable<
   Awaited<ReturnType<CommentsRepository['findActiveById']>>
@@ -31,6 +37,7 @@ export class CommentsService {
     private readonly commentsRepository: CommentsRepository,
     private readonly cardsService: CardsService,
     private readonly attachmentsService: AttachmentsService,
+    private readonly eventEmitter: EventEmitter2,
   ) {}
 
   async create(
@@ -39,7 +46,7 @@ export class CommentsService {
     dto: CreateCommentDto,
     files?: UploadedFile[],
   ): Promise<CommentResponseDto> {
-    await this.cardsService.ensureCardAccessible(
+    const boardId = await this.cardsService.ensureCardAccessible(
       user,
       cardId,
       BOARD_CONTRIBUTOR_ROLES,
@@ -63,6 +70,21 @@ export class CommentsService {
       user.userId,
       content,
       prepared,
+    );
+
+    // Chỉ comment USER đi qua đây; comment SYSTEM (CardHistoryService) gọi thẳng
+    // repository nên không bao giờ emit. Comment chỉ có file → excerpt ''.
+    emitNotificationEvent(
+      this.eventEmitter,
+      NOTIFICATION_EVENTS.COMMENT_CREATED,
+      {
+        commentId: comment.id,
+        cardId,
+        boardId,
+        actorUserId: user.userId,
+        excerpt: buildCommentExcerpt(content),
+        mentionedUserCodes: parseMentionedUserCodes(content),
+      },
     );
 
     return this.toResponse(comment);
@@ -117,7 +139,10 @@ export class CommentsService {
     if (dto.content !== undefined) {
       await this.commentsRepository.update(id, nextContent);
     }
-    await this.attachmentsService.removeFromComment(id, dto.removeAttachmentIds);
+    await this.attachmentsService.removeFromComment(
+      id,
+      dto.removeAttachmentIds,
+    );
     await this.attachmentsService.addFilesToComment(id, files, user.userId);
 
     const updated = await this.commentsRepository.findActiveById(id);

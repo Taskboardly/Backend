@@ -40,6 +40,7 @@ Backend cũ `/home/hiunt/Documents/Backlog/BE` chỉ dùng làm tài liệu tham
 | 05    | Not Started | [phase-05-dev-data-bootstrap.md](./phase-05-dev-data-bootstrap.md)         | Reset dữ liệu dev, chạy Prisma migration và seed tối thiểu.                    |
 | 06    | Not Started | [phase-06-fe-verification.md](./phase-06-fe-verification.md)               | Kết nối FE đã refactor với BE mới và kiểm thử các màn hình.                    |
 | 07    | In Progress | [phase-07-hardening-cleanup.md](./phase-07-hardening-cleanup.md)           | Test, permission, response DTO, tài liệu vận hành.                             |
+| 08    | In Progress | [notifications/README.md](./notifications/README.md)                       | Notification: in-app realtime (Socket.IO), email/preferences (BullMQ), cron due-date, vận hành — 11 phần trong thư mục `notifications/`. |
 
 ## Endpoint cần giữ
 
@@ -96,6 +97,18 @@ DELETE /v1/columns/:id
 POST /v1/cards
 GET /v1/cards/:id
 PUT /v1/cards/:id
+```
+
+### Notifications
+
+```txt
+GET /v1/me/notifications
+GET /v1/me/notifications/unread-count
+PATCH /v1/me/notifications/:id/read
+POST /v1/me/notifications/read-all
+DELETE /v1/me/notifications/:id
+GET /v1/me/notification-preferences
+PUT /v1/me/notification-preferences
 ```
 
 ## Response contract mới

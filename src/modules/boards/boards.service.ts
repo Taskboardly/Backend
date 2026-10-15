@@ -1,6 +1,11 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { BoardMemberRole, Prisma } from '@prisma/client';
 import { BoardMembersService } from '@modules/board-members/board-members.service';
+import {
+  NOTIFICATION_EVENTS,
+  emitNotificationEvent,
+} from '@modules/notifications/notification-events';
 import { JwtPayload } from '@/types/jwt-payload.type';
 import { BoardAccessService } from './board-access.service';
 import {
@@ -41,6 +46,7 @@ export class BoardsService {
     private readonly boardsRepository: BoardsRepository,
     private readonly boardAccessService: BoardAccessService,
     private readonly boardMembersService: BoardMembersService,
+    private readonly eventEmitter: EventEmitter2,
   ) {}
 
   async create(
@@ -312,6 +318,19 @@ export class BoardsService {
     const updated = await this.boardsRepository.updateMemberRole(
       member.id,
       dto.role,
+    );
+
+    // Actor tự đổi role mình vẫn emit; việc loại actor thuộc listener (README 4.3 rule 1).
+    emitNotificationEvent(
+      this.eventEmitter,
+      NOTIFICATION_EVENTS.MEMBER_ROLE_CHANGED,
+      {
+        boardId,
+        targetUserId,
+        actorUserId: user.userId,
+        oldRole: member.role,
+        newRole: updated.role,
+      },
     );
 
     return { userId: updated.userId, role: updated.role };

@@ -1,4 +1,8 @@
+import { HttpStatus } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { mock, MockProxy } from 'jest-mock-extended';
+import { BusinessException } from '@common/exceptions/business.exception';
+import { ErrorCode } from '@common/exceptions/error-code';
 import { UsersService } from '@modules/users/users.service';
 import { UserResponseDto } from '@modules/users/dto/user-response.dto';
 import { UploadedFile } from '@common/upload';
@@ -12,11 +16,14 @@ describe('MeService', () => {
   let service: MeService;
   let usersService: MockProxy<UsersService>;
   let storageService: MockProxy<StorageService>;
+  let eventEmitter: MockProxy<EventEmitter2>;
 
   beforeEach(() => {
     usersService = mock<UsersService>();
     storageService = mock<StorageService>();
-    service = new MeService(usersService, storageService);
+    eventEmitter = mock<EventEmitter2>();
+    eventEmitter.emit.mockReturnValue(true);
+    service = new MeService(usersService, storageService, eventEmitter);
   });
 
   describe('getProfile', () => {
@@ -67,6 +74,28 @@ describe('MeService', () => {
         'newPassword123',
       );
       expect(result).toBeUndefined();
+      expect(eventEmitter.emit).toHaveBeenCalledWith('user.session-ended', {
+        userId: 13,
+        reason: 'PASSWORD_CHANGED',
+      });
+    });
+
+    it('should not emit when the current password is wrong', async () => {
+      const user = makeJwtPayload({ userId: 13 });
+      usersService.changePassword.mockRejectedValue(
+        new BusinessException(
+          ErrorCode.INVALID_CURRENT_PASSWORD,
+          HttpStatus.BAD_REQUEST,
+        ),
+      );
+
+      await expect(
+        service.changePassword(user, {
+          currentPassword: 'wrong',
+          newPassword: 'newPassword123',
+        }),
+      ).rejects.toBeInstanceOf(BusinessException);
+      expect(eventEmitter.emit).not.toHaveBeenCalled();
     });
   });
 

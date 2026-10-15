@@ -87,18 +87,42 @@ describe('RefreshTokenRepository', () => {
   });
 
   describe('revokeByHash', () => {
-    it('should update all matching non-revoked sessions with the given hash', async () => {
-      await repository.revokeByHash('hash-1');
+    it('should revoke the session and return its userId when found and not yet revoked', async () => {
+      prisma.refreshTokenSession.findUnique.mockResolvedValue({
+        id: 5,
+        userId: 9,
+        revokedAt: null,
+      } as never);
 
-      expect(prisma.refreshTokenSession.updateMany).toHaveBeenCalledWith({
-        where: {
-          tokenHash: 'hash-1',
-          revokedAt: null,
-        },
-        data: {
-          revokedAt: expect.any(Date),
-        },
+      await expect(repository.revokeByHash('hash-1')).resolves.toEqual({
+        userId: 9,
       });
+      expect(prisma.refreshTokenSession.findUnique).toHaveBeenCalledWith({
+        where: { tokenHash: 'hash-1' },
+        select: { id: true, userId: true, revokedAt: true },
+      });
+      expect(prisma.refreshTokenSession.update).toHaveBeenCalledWith({
+        where: { id: 5 },
+        data: { revokedAt: expect.any(Date) },
+      });
+    });
+
+    it('should return null without updating when the hash does not exist', async () => {
+      prisma.refreshTokenSession.findUnique.mockResolvedValue(null);
+
+      await expect(repository.revokeByHash('hash-1')).resolves.toBeNull();
+      expect(prisma.refreshTokenSession.update).not.toHaveBeenCalled();
+    });
+
+    it('should return null without updating when the session was already revoked', async () => {
+      prisma.refreshTokenSession.findUnique.mockResolvedValue({
+        id: 5,
+        userId: 9,
+        revokedAt: new Date(),
+      } as never);
+
+      await expect(repository.revokeByHash('hash-1')).resolves.toBeNull();
+      expect(prisma.refreshTokenSession.update).not.toHaveBeenCalled();
     });
   });
 

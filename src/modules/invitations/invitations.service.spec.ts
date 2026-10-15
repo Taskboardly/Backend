@@ -1,12 +1,14 @@
 import { HttpStatus } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { BoardMemberRole, BoardInvitationStatus } from '@prisma/client';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { BoardMemberRole, BoardInvitationStatus, Prisma } from '@prisma/client';
 import { mock, MockProxy } from 'jest-mock-extended';
 import { BusinessException } from '@common/exceptions/business.exception';
 import { ErrorCode } from '@common/exceptions/error-code';
 import { EmailProvider } from '@/providers/brevo.provider';
 import { BoardMembersService } from '@modules/board-members/board-members.service';
 import { BoardsService } from '@modules/boards/boards.service';
+import { NOTIFICATION_EVENTS } from '@modules/notifications/notification-events';
 import { UsersService } from '@modules/users/users.service';
 import { InvitationsService } from './invitations.service';
 import { InvitationsRepository } from './repositories/invitations.repository';
@@ -22,6 +24,7 @@ describe('InvitationsService', () => {
   let usersService: MockProxy<UsersService>;
   let configService: MockProxy<ConfigService>;
   let emailProvider: MockProxy<EmailProvider>;
+  let eventEmitter: MockProxy<EventEmitter2>;
 
   const board = { id: 1, title: 'Backlog Board', boardCode: 'BLB' };
   const inviter = makeUserEntity({
@@ -37,6 +40,8 @@ describe('InvitationsService', () => {
     usersService = mock<UsersService>();
     configService = mock<ConfigService>();
     emailProvider = mock<EmailProvider>();
+    eventEmitter = mock<EventEmitter2>();
+    eventEmitter.emit.mockReturnValue(true);
 
     service = new InvitationsService(
       invitationsRepository,
@@ -45,6 +50,7 @@ describe('InvitationsService', () => {
       usersService,
       configService,
       emailProvider,
+      eventEmitter,
     );
 
     configService.getOrThrow.mockReturnValue('https://frontend.example.com');
@@ -803,6 +809,255 @@ describe('InvitationsService', () => {
         3,
       );
       expect(result).toBe(2);
+    });
+  });
+
+  describe('notification events', () => {
+    describe('createForBoard', () => {
+      const user = makeJwtPayload({ userId: 1 });
+      const dto = {
+        email: 'invitee@example.com',
+        role: BoardMemberRole.MEMBER,
+      };
+
+      beforeEach(() => {
+        boardsService.findById.mockResolvedValue(board as any);
+        usersService.findByIdForAuth.mockResolvedValue(inviter);
+        boardMembersService.getActiveMemberByEmail.mockResolvedValue(null);
+      });
+
+      it('should emit invitation.created before sending the email when the invitee is an active user', async () => {
+        usersService.findByEmail.mockResolvedValue(
+          makeUserEntity({ id: 5, isActive: true, email: dto.email }),
+        );
+        invitationsRepository.create.mockResolvedValue(
+          makeInvitationRecord({ id: 11, inviteeUserId: 5, token: 'tok' }),
+        );
+
+        await service.createForBoard(user, 1, dto);
+
+        expect(eventEmitter.emit).toHaveBeenCalledTimes(1);
+        expect(eventEmitter.emit).toHaveBeenCalledWith(
+          NOTIFICATION_EVENTS.INVITATION_CREATED,
+          {
+            invitationId: 11,
+            boardId: 1,
+            boardTitle: 'Backlog Board',
+            boardCode: 'BLB',
+            inviteeUserId: 5,
+            invitedByUserId: 1,
+            role: BoardMemberRole.MEMBER,
+            token: 'tok',
+          },
+        );
+        expect(eventEmitter.emit.mock.invocationCallOrder[0]).toBeLessThan(
+          emailProvider.sendEmail.mock.invocationCallOrder[0],
+        );
+      });
+
+      it('should not emit when the invitee is not registered', async () => {
+        usersService.findByEmail.mockResolvedValue(null);
+        invitationsRepository.create.mockResolvedValue(
+          makeInvitationRecord({ inviteeUserId: null }),
+        );
+
+        await service.createForBoard(user, 1, dto);
+
+        expect(eventEmitter.emit).not.toHaveBeenCalled();
+      });
+
+      it('should not emit when the invitee exists but is not active', async () => {
+        usersService.findByEmail.mockResolvedValue(
+          makeUserEntity({ id: 5, isActive: false, email: dto.email }),
+        );
+        invitationsRepository.create.mockResolvedValue(
+          makeInvitationRecord({ inviteeUserId: null }),
+        );
+
+        await service.createForBoard(user, 1, dto);
+
+        expect(eventEmitter.emit).not.toHaveBeenCalled();
+      });
+
+      it('should keep the emitted event when the email provider fails afterwards', async () => {
+        usersService.findByEmail.mockResolvedValue(
+          makeUserEntity({ id: 5, isActive: true, email: dto.email }),
+        );
+        invitationsRepository.create.mockResolvedValue(
+          makeInvitationRecord({ id: 11, inviteeUserId: 5 }),
+        );
+        emailProvider.sendEmail.mockRejectedValue(
+          new BusinessException(
+            ErrorCode.EMAIL_SERVICE_UNAVAILABLE,
+            HttpStatus.SERVICE_UNAVAILABLE,
+          ),
+        );
+
+        await expect(
+          service.createForBoard(user, 1, dto),
+        ).rejects.toMatchObject({ status: HttpStatus.SERVICE_UNAVAILABLE });
+        expect(eventEmitter.emit).toHaveBeenCalledTimes(1);
+      });
+
+      it('should not emit when a pending invitation already exists', async () => {
+        usersService.findByEmail.mockResolvedValue(
+          makeUserEntity({ id: 5, isActive: true, email: dto.email }),
+        );
+        invitationsRepository.create.mockRejectedValue(
+          new Prisma.PrismaClientKnownRequestError('dup', {
+            code: 'P2002',
+            clientVersion: 'test',
+          }),
+        );
+
+        await expect(
+          service.createForBoard(user, 1, dto),
+        ).rejects.toMatchObject({
+          response: { errorCode: ErrorCode.INVITATION_ALREADY_PENDING },
+        });
+        expect(eventEmitter.emit).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('accept', () => {
+      const user = makeJwtPayload({ userId: 10, email: 'invitee@example.com' });
+
+      const pending = () =>
+        makeInvitationRecord({
+          id: 11,
+          inviteeUserId: 10,
+          status: BoardInvitationStatus.PENDING,
+          expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+        });
+
+      it('should emit invitation.accepted with the inviter as recipient hint', async () => {
+        invitationsRepository.findByToken.mockResolvedValue(pending());
+        invitationsRepository.accept.mockResolvedValue(
+          makeInvitationRecord({
+            id: 11,
+            invitedByUserId: 3,
+            inviteeUserId: 10,
+            role: BoardMemberRole.PM,
+            status: BoardInvitationStatus.ACCEPTED,
+          }),
+        );
+
+        await service.accept(user, 'token');
+
+        expect(eventEmitter.emit).toHaveBeenCalledTimes(1);
+        expect(eventEmitter.emit).toHaveBeenCalledWith(
+          NOTIFICATION_EVENTS.INVITATION_ACCEPTED,
+          {
+            invitationId: 11,
+            boardId: 1,
+            boardTitle: 'Backlog Board',
+            boardCode: 'BLB',
+            inviteeUserId: 10,
+            invitedByUserId: 3,
+            role: BoardMemberRole.PM,
+          },
+        );
+      });
+
+      it('should still emit with invitedByUserId null when the inviter was deleted', async () => {
+        invitationsRepository.findByToken.mockResolvedValue(pending());
+        invitationsRepository.accept.mockResolvedValue(
+          makeInvitationRecord({
+            id: 11,
+            invitedByUserId: null,
+            inviteeUserId: 10,
+            status: BoardInvitationStatus.ACCEPTED,
+          }),
+        );
+
+        await service.accept(user, 'token');
+
+        expect(eventEmitter.emit).toHaveBeenCalledWith(
+          NOTIFICATION_EVENTS.INVITATION_ACCEPTED,
+          expect.objectContaining({ invitedByUserId: null }),
+        );
+      });
+
+      it('should not emit when the repository reports the invitation as invalid', async () => {
+        invitationsRepository.findByToken.mockResolvedValue(pending());
+        invitationsRepository.accept.mockResolvedValue(null);
+
+        await expect(service.accept(user, 'token')).rejects.toMatchObject({
+          response: { errorCode: ErrorCode.INVITATION_INVALID_OR_EXPIRED },
+        });
+        expect(eventEmitter.emit).not.toHaveBeenCalled();
+      });
+
+      it('should not emit when the invitation belongs to another user', async () => {
+        invitationsRepository.findByToken.mockResolvedValue(
+          makeInvitationRecord({ inviteeUserId: 999 }),
+        );
+
+        await expect(service.accept(user, 'token')).rejects.toBeInstanceOf(
+          BusinessException,
+        );
+        expect(eventEmitter.emit).not.toHaveBeenCalled();
+      });
+
+      it('should not emit when the invitation is no longer pending', async () => {
+        invitationsRepository.findByToken.mockResolvedValue(
+          makeInvitationRecord({
+            inviteeUserId: 10,
+            status: BoardInvitationStatus.REVOKED,
+          }),
+        );
+
+        await expect(service.accept(user, 'token')).rejects.toBeInstanceOf(
+          BusinessException,
+        );
+        expect(eventEmitter.emit).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('other flows', () => {
+      const user = makeJwtPayload({ userId: 1 });
+
+      it('should not emit on resend, revoke, decline or bindPendingByEmail', async () => {
+        boardsService.findById.mockResolvedValue(board as any);
+        usersService.findByIdForAuth.mockResolvedValue(inviter);
+        usersService.findByEmail.mockResolvedValue(null);
+        invitationsRepository.findByIdForBoard.mockResolvedValue(
+          makeInvitationRecord({ id: 5 }),
+        );
+        invitationsRepository.resend.mockResolvedValue(
+          makeInvitationRecord({ id: 5, token: 'new' }),
+        );
+        invitationsRepository.findById.mockResolvedValue(
+          makeInvitationRecord({ id: 5 }),
+        );
+        invitationsRepository.revoke.mockResolvedValue(
+          makeInvitationRecord({
+            id: 5,
+            status: BoardInvitationStatus.REVOKED,
+          }),
+        );
+        invitationsRepository.findByToken.mockResolvedValue(
+          makeInvitationRecord({
+            inviteeUserId: 1,
+            expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+          }),
+        );
+        invitationsRepository.decline.mockResolvedValue(
+          makeInvitationRecord({ status: BoardInvitationStatus.DECLINED }),
+        );
+        invitationsRepository.bindPendingByEmail.mockResolvedValue(1);
+
+        await service.resend(user, 1, 5);
+        await service.revoke(user, 1, 5);
+        await service.decline(user, 'token');
+        await service.bindPendingByEmail({
+          id: 1,
+          email: 'x@example.com',
+          isActive: true,
+        });
+
+        expect(eventEmitter.emit).not.toHaveBeenCalled();
+      });
     });
   });
 });

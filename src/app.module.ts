@@ -1,12 +1,16 @@
 import { Module } from '@nestjs/common';
-import { ConfigModule } from '@nestjs/config';
+import { BullModule } from '@nestjs/bullmq';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { EventEmitterModule } from '@nestjs/event-emitter';
 import { ThrottlerModule } from '@nestjs/throttler';
 import {
   aiConfig,
   appConfig,
   databaseConfig,
   jwtConfig,
+  notificationConfig,
   redisConfig,
+  socketConfig,
   storageConfig,
   validationSchema,
 } from '@config/index';
@@ -23,7 +27,9 @@ import { HealthModule } from '@modules/health/health.module';
 import { InvitationsModule } from '@modules/invitations/invitations.module';
 import { IssueTypesModule } from '@modules/issue-types/issue-types.module';
 import { MeModule } from '@modules/me/me.module';
+import { NotificationsModule } from '@modules/notifications/notifications.module';
 import { UsersModule } from '@modules/users/users.module';
+import { NOTIFICATION_EVENT_EMITTER_OPTIONS } from '@modules/notifications/notification-events';
 import { VersionsModule } from '@modules/versions/versions.module';
 import { AppController } from './app.controller';
 
@@ -38,7 +44,9 @@ import { AppController } from './app.controller';
         appConfig,
         databaseConfig,
         jwtConfig,
+        notificationConfig,
         redisConfig,
+        socketConfig,
         storageConfig,
       ],
       validationSchema,
@@ -53,6 +61,17 @@ import { AppController } from './app.controller';
         limit: 100,
       },
     ]),
+    EventEmitterModule.forRoot(NOTIFICATION_EVENT_EMITTER_OPTIONS),
+    BullModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (configService: ConfigService) => ({
+        // BullMQ dùng ioredis nội bộ (bundle trong bullmq 5.x), tách hẳn với node-redis của RedisService.
+        connection: {
+          host: configService.getOrThrow<string>('redis.host'),
+          port: configService.getOrThrow<number>('redis.port'),
+        },
+      }),
+    }),
     CommonModule,
     DatabaseModule,
     AiAssistantModule,
@@ -65,6 +84,7 @@ import { AppController } from './app.controller';
     CommentsModule,
     IssueTypesModule,
     MeModule,
+    NotificationsModule,
     UsersModule,
     VersionsModule,
     HealthModule,

@@ -60,16 +60,23 @@ export class RefreshTokenRepository {
     ]);
   }
 
-  async revokeByHash(tokenHash: string): Promise<void> {
-    await this.prisma.refreshTokenSession.updateMany({
-      where: {
-        tokenHash,
-        revokedAt: null,
-      },
-      data: {
-        revokedAt: new Date(),
-      },
+  /** Trả userId của session vừa revoke; null nếu hash không tồn tại hoặc đã revoke (để AuthService quyết định emit user.session-ended). */
+  async revokeByHash(tokenHash: string): Promise<{ userId: number } | null> {
+    const session = await this.prisma.refreshTokenSession.findUnique({
+      where: { tokenHash },
+      select: { id: true, userId: true, revokedAt: true },
     });
+
+    if (!session || session.revokedAt) {
+      return null;
+    }
+
+    await this.prisma.refreshTokenSession.update({
+      where: { id: session.id },
+      data: { revokedAt: new Date() },
+    });
+
+    return { userId: session.userId };
   }
 
   async revokeAllForUser(userId: number): Promise<void> {

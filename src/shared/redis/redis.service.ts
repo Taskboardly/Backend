@@ -51,4 +51,13 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   ping(): Promise<string> {
     return this.client.ping();
   }
+
+  /**
+   * Client mới cùng cấu hình, CHƯA connect. Dùng cho pub/sub của
+   * @socket.io/redis-adapter: subscriber ở chế độ subscribe không chạy được
+   * lệnh khác nên adapter cần 2 client riêng, không dùng chung client này.
+   */
+  duplicate(): ReturnType<typeof createClient> {
+    return this.client.duplicate();
+  }
 }
