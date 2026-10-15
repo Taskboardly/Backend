@@ -1,0 +1,93 @@
+# Render Blueprint: tạo API + Postgres + Key Value (Redis) bằng một lần "New Blueprint".
+# Các biến `sync: false` sẽ được hỏi khi tạo (điền trên dashboard, không commit secret).
+# Sau khi tạo xong, lấy URL service (https://backlog-api-xxxx.onrender.com) điền vào
+# BACKEND_URL / NEXT_PUBLIC_SOCKET_URL của FE trên Vercel, và thêm domain Vercel vào CORS_ORIGINS.
+services:
+  - type: web
+    name: backlog-api
+    runtime: docker
+    plan: free
+    branch: release_test
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/v1/health
+    autoDeployTrigger: commit
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: APP_NAME
+        value: backlog-api
+      - key: API_PREFIX
+        value: api/v1
+      # Render cấp PORT; app đọc biến này.
+      - key: PORT
+        value: 10000
+      - key: DATABASE_URL
+        fromDatabase:
+          name: backlog-db
+          property: connectionString
+      - key: REDIS_HOST
+        fromService:
+          type: keyvalue
+          name: backlog-redis
+          property: host
+      - key: REDIS_PORT
+        fromService:
+          type: keyvalue
+          name: backlog-redis
+          property: port
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: JWT_REFRESH_SECRET
+        generateValue: true
+      - key: JWT_ACCESS_EXPIRES_IN
+        value: 15m
+      - key: JWT_REFRESH_EXPIRES_IN
+        value: 7d
+      # Origin FE trên Vercel, vd https://backlog-clone-fe.vercel.app (nhiều origin cách nhau bằng dấu phẩy)
+      - key: CORS_ORIGINS
+        sync: false
+      - key: FRONTEND_URL
+        sync: false
+      # URL công khai của chính service này, vd https://backlog-api-xxxx.onrender.com
+      - key: APP_PUBLIC_URL
+        sync: false
+      # Ổ đĩa Render mất file sau mỗi deploy → dùng S3/R2 cho attachment.
+      - key: STORAGE_DRIVER
+        value: s3
+      - key: S3_REGION
+        value: auto
+      - key: S3_BUCKET
+        sync: false
+      - key: S3_ACCESS_KEY_ID
+        sync: false
+      - key: S3_SECRET_ACCESS_KEY
+        sync: false
+      - key: S3_ENDPOINT
+        sync: false
+      - key: S3_PUBLIC_URL
+        sync: false
+      - key: S3_FORCE_PATH_STYLE
+        value: 'true'
+      # Mail xác thực tài khoản / lời mời (Brevo). Để trống thì không gửi được mail.
+      - key: BREVO_API_KEY
+        sync: false
+      - key: MAIL_SENDER_EMAIL
+        sync: false
+      - key: MAIL_SENDER_NAME
+        value: Backlog App
+      # Trợ lý AI; để trống thì tính năng AI báo chưa cấu hình.
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: LOG_DIR
+        value: logs
+
+  - type: keyvalue
+    name: backlog-redis
+    plan: free
+    ipAllowList: [] # chỉ cho service nội bộ kết nối
+
+databases:
+  - name: backlog-db
+    plan: free
+    databaseName: backlog
+    user: backlog
