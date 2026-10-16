@@ -13,6 +13,7 @@ import { Request, Response } from 'express';
 import { CurrentUser } from '@common/decorators/current-user.decorator';
 import { Public } from '@common/decorators/public.decorator';
 import { RateLimit } from '@common/decorators/rate-limit.decorator';
+import { GoogleAuthStatus } from '@common/enums/google-auth-status.enum';
 import { JwtPayload } from '@/types/jwt-payload.type';
 import { VerifyAccountDto } from '@modules/users/dto/verify-account.dto';
 import { AuthService } from './auth.service';
@@ -20,6 +21,7 @@ import {
   ApiAuthControllerDocs,
   ApiCurrentUserDocs,
   ApiForgotPasswordDocs,
+  ApiGoogleLoginDocs,
   ApiLoginDocs,
   ApiLogoutDocs,
   ApiRefreshTokenDocs,
@@ -28,6 +30,7 @@ import {
   ApiVerifyAccountDocs,
 } from './decorators/auth-swagger.decorator';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
+import { GoogleLoginDto } from './dto/google-login.dto';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
@@ -76,6 +79,25 @@ export class AuthController {
     const result = await this.authService.login(dto);
 
     this.setAuthCookies(response, result);
+
+    return result;
+  }
+
+  @ApiGoogleLoginDocs()
+  @Public()
+  @RateLimit(10)
+  @HttpCode(HttpStatus.OK)
+  @Post('google')
+  async loginWithGoogle(
+    @Body() dto: GoogleLoginDto,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const result = await this.authService.loginWithGoogle(dto);
+
+    // Chỉ set cookie khi đã có phiên; PENDING_VERIFICATION thì chưa đăng nhập.
+    if (result.status === GoogleAuthStatus.AUTHENTICATED) {
+      this.setAuthCookies(response, result);
+    }
 
     return result;
   }

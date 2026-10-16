@@ -53,6 +53,8 @@ export const validationSchema = Joi.object({
   JWT_REFRESH_SECRET: Joi.string().min(16).required(),
   JWT_ACCESS_EXPIRES_IN: Joi.string().default('15m'),
   JWT_REFRESH_EXPIRES_IN: Joi.string().default('7d'),
+  // Để trống được: app vẫn boot, POST /auth/google báo GOOGLE_AUTH_NOT_CONFIGURED.
+  GOOGLE_CLIENT_ID: Joi.string().allow('').optional(),
   REDIS_HOST: Joi.string().default('localhost'),
   REDIS_PORT: Joi.number().port().default(6379),
   SOCKET_PATH: Joi.string()

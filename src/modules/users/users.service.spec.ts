@@ -83,12 +83,83 @@ describe('UsersService', () => {
     });
   });
 
+  describe('createFromGoogle', () => {
+    it('should create an inactive user without a password, with the Google id, avatar and a verify token', async () => {
+      const createdUser = makeUserEntity({
+        email: 'jane@gmail.com',
+        password: null,
+        googleId: 'google-sub',
+      });
+      const hashSpy = jest.spyOn(cryptoUtil, 'hashPassword');
+      jest
+        .spyOn(cryptoUtil, 'generateRandomToken')
+        .mockReturnValue('random-token');
+      usersRepository.createUser.mockResolvedValue(createdUser);
+
+      const result = await service.createFromGoogle({
+        email: '  Jane@Gmail.com ',
+        displayName: 'Jane Doe',
+        avatar: 'https://lh3.googleusercontent.com/a/photo',
+        googleId: 'google-sub',
+      });
+
+      expect(hashSpy).not.toHaveBeenCalled();
+      expect(usersRepository.createUser).toHaveBeenCalledWith({
+        email: 'jane@gmail.com',
+        displayName: 'Jane Doe',
+        password: null,
+        avatar: 'https://lh3.googleusercontent.com/a/photo',
+        googleId: 'google-sub',
+        verifyToken: 'random-token',
+      });
+      expect(result).toBe(createdUser);
+    });
+  });
+
+  describe('findByGoogleId', () => {
+    it('should delegate to the repository', async () => {
+      const user = makeUserEntity({ googleId: 'google-sub' });
+      usersRepository.findByGoogleId.mockResolvedValue(user);
+
+      const result = await service.findByGoogleId('google-sub');
+
+      expect(usersRepository.findByGoogleId).toHaveBeenCalledWith('google-sub');
+      expect(result).toBe(user);
+    });
+  });
+
+  describe('linkGoogleAccount', () => {
+    it('should return the linked entity from the repository', async () => {
+      const linked = makeUserEntity({ id: 3, googleId: 'google-sub' });
+      usersRepository.linkGoogleAccount.mockResolvedValue(linked);
+
+      const result = await service.linkGoogleAccount(3, {
+        googleId: 'google-sub',
+        avatar: 'https://example.com/a.png',
+      });
+
+      expect(usersRepository.linkGoogleAccount).toHaveBeenCalledWith(3, {
+        googleId: 'google-sub',
+        avatar: 'https://example.com/a.png',
+      });
+      expect(result).toBe(linked);
+    });
+
+    it('should throw USER_NOT_FOUND 404 when the repository returns null', async () => {
+      usersRepository.linkGoogleAccount.mockResolvedValue(null);
+
+      await expect(
+        service.linkGoogleAccount(999, { googleId: 'google-sub' }),
+      ).rejects.toMatchObject({
+        status: HttpStatus.NOT_FOUND,
+        response: { errorCode: ErrorCode.USER_NOT_FOUND },
+      });
+    });
+  });
+
   describe('findAll', () => {
     it('should normalize sortBy and map paginated repository result to response dtos', async () => {
-      const users = [
-        makeUserEntity({ id: 1 }),
-        makeUserEntity({ id: 2 }),
-      ];
+      const users = [makeUserEntity({ id: 1 }), makeUserEntity({ id: 2 })];
       usersRepository.findPaginatedUsers.mockResolvedValue({
         items: users,
         total: 2,
@@ -356,6 +427,43 @@ describe('UsersService', () => {
         response: { errorCode: ErrorCode.INVALID_CURRENT_PASSWORD },
       });
       expect(usersRepository.updatePassword).not.toHaveBeenCalled();
+    });
+
+    it('should throw INVALID_CURRENT_PASSWORD 400 when the current password is omitted but one is set', async () => {
+      const user = makeUserEntity({ id: 1, password: 'hashed-current' });
+      usersRepository.findActiveById.mockResolvedValue(user);
+      const compareSpy = jest.spyOn(cryptoUtil, 'comparePassword');
+
+      await expect(
+        service.changePassword(1, undefined, 'new-password'),
+      ).rejects.toMatchObject({
+        status: HttpStatus.BAD_REQUEST,
+        response: { errorCode: ErrorCode.INVALID_CURRENT_PASSWORD },
+      });
+      expect(compareSpy).not.toHaveBeenCalled();
+      expect(usersRepository.updatePassword).not.toHaveBeenCalled();
+    });
+
+    it('should set the first password without checking currentPassword when the account has none (Google sign-up)', async () => {
+      const user = makeUserEntity({
+        id: 1,
+        password: null,
+        googleId: 'google-sub',
+      });
+      usersRepository.findActiveById.mockResolvedValue(user);
+      const compareSpy = jest.spyOn(cryptoUtil, 'comparePassword');
+      jest
+        .spyOn(cryptoUtil, 'hashPassword')
+        .mockResolvedValue('hashed-first-password');
+
+      await service.changePassword(1, undefined, 'first-password');
+
+      expect(compareSpy).not.toHaveBeenCalled();
+      expect(cryptoUtil.hashPassword).toHaveBeenCalledWith('first-password');
+      expect(usersRepository.updatePassword).toHaveBeenCalledWith(
+        1,
+        'hashed-first-password',
+      );
     });
 
     it('should hash the new password and update it when the current password matches', async () => {

@@ -9,6 +9,7 @@ import {
 } from '../../providers/brevo.provider';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
+import { GoogleAuthService } from './google-auth.service';
 import { RefreshTokenRepository } from './repositories/refresh-token.repository';
 import { JwtStrategy } from './strategies/jwt.strategy';
 import { TokenService } from './token.service';
@@ -23,6 +24,7 @@ import { TokenService } from './token.service';
   controllers: [AuthController],
   providers: [
     AuthService,
+    GoogleAuthService,
     TokenService,
     JwtStrategy,
     RefreshTokenRepository,

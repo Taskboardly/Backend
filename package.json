@@ -63,6 +63,7 @@
     "cookie": "^1.1.1",
     "cookie-parser": "^1.4.7",
     "dotenv": "^17.4.2",
+    "google-auth-library": "^11.3.1",
     "helmet": "^8.1.0",
     "joi": "^18.0.1",
     "jsondiffpatch": "^0.7.6",

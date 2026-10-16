@@ -2,6 +2,7 @@ import { mock, MockProxy } from 'jest-mock-extended';
 import { HttpStatus } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import { GoogleAuthStatus } from '@common/enums/google-auth-status.enum';
 import { BusinessException } from '@common/exceptions/business.exception';
 import { ErrorCode } from '@common/exceptions/error-code';
 import * as cryptoUtil from '@common/utils/crypto.util';
@@ -11,6 +12,7 @@ import { UserResponseDto } from '@modules/users/dto/user-response.dto';
 import { InvitationsService } from '@modules/invitations/invitations.service';
 import { UsersService } from '@modules/users/users.service';
 import { AuthService } from './auth.service';
+import { GoogleAuthService, GoogleProfile } from './google-auth.service';
 import { RefreshTokenRepository } from './repositories/refresh-token.repository';
 import { TokenService } from './token.service';
 import { LoginDto } from './dto/login.dto';
@@ -27,6 +29,7 @@ describe('AuthService', () => {
   let invitationsService: MockProxy<InvitationsService>;
   let emailProvider: MockProxy<EmailProvider>;
   let eventEmitter: MockProxy<EventEmitter2>;
+  let googleAuthService: MockProxy<GoogleAuthService>;
 
   beforeEach(() => {
     usersService = mock<UsersService>();
@@ -37,6 +40,7 @@ describe('AuthService', () => {
     emailProvider = mock<EmailProvider>();
     eventEmitter = mock<EventEmitter2>();
     eventEmitter.emit.mockReturnValue(true);
+    googleAuthService = mock<GoogleAuthService>();
 
     service = new AuthService(
       usersService,
@@ -46,6 +50,7 @@ describe('AuthService', () => {
       invitationsService,
       emailProvider,
       eventEmitter,
+      googleAuthService,
     );
 
     // url.util reads from ConfigService; stub to deterministic strings so we
@@ -173,6 +178,19 @@ describe('AuthService', () => {
       });
     });
 
+    it('should throw PASSWORD_NOT_SET when the account was created with Google and has no password', async () => {
+      usersService.findByEmail.mockResolvedValue(
+        makeUserEntity({ password: null, googleId: 'google-sub' }),
+      );
+      const compareSpy = jest.spyOn(cryptoUtil, 'comparePassword');
+
+      await expect(service.login(dto)).rejects.toMatchObject({
+        status: HttpStatus.UNAUTHORIZED,
+        response: { errorCode: ErrorCode.PASSWORD_NOT_SET },
+      });
+      expect(compareSpy).not.toHaveBeenCalled();
+    });
+
     it('should throw INVALID_CREDENTIALS when the password does not match', async () => {
       usersService.findByEmail.mockResolvedValue(makeUserEntity());
       jest.spyOn(cryptoUtil, 'comparePassword').mockResolvedValue(false);
@@ -212,6 +230,246 @@ describe('AuthService', () => {
           refreshToken: 'refresh-token',
         }),
       );
+    });
+  });
+
+  describe('loginWithGoogle', () => {
+    const dto = { idToken: 'google-id-token' };
+    const profile: GoogleProfile = {
+      googleId: 'google-sub-123',
+      email: 'jane@gmail.com',
+      emailVerified: true,
+      displayName: 'Jane Doe',
+      avatar: 'https://lh3.googleusercontent.com/a/photo',
+    };
+
+    const stubTokens = () => {
+      tokenService.signAccessToken.mockResolvedValue('access-token');
+      tokenService.signRefreshToken.mockResolvedValue('refresh-token');
+      tokenService.hashToken.mockReturnValue('refresh-hash');
+      tokenService.getTokenExpiresAt.mockReturnValue(
+        new Date('2026-02-01T00:00:00Z'),
+      );
+    };
+
+    beforeEach(() => {
+      googleAuthService.verifyIdToken.mockResolvedValue(profile);
+    });
+
+    it('should propagate the verification error when the Google token is invalid', async () => {
+      googleAuthService.verifyIdToken.mockRejectedValue(
+        new BusinessException(
+          ErrorCode.INVALID_GOOGLE_TOKEN,
+          HttpStatus.UNAUTHORIZED,
+        ),
+      );
+
+      await expect(service.loginWithGoogle(dto)).rejects.toMatchObject({
+        status: HttpStatus.UNAUTHORIZED,
+        response: { errorCode: ErrorCode.INVALID_GOOGLE_TOKEN },
+      });
+      expect(usersService.findByGoogleId).not.toHaveBeenCalled();
+    });
+
+    it('should throw GOOGLE_EMAIL_NOT_VERIFIED when Google reports the email as unverified', async () => {
+      googleAuthService.verifyIdToken.mockResolvedValue({
+        ...profile,
+        emailVerified: false,
+      });
+
+      await expect(service.loginWithGoogle(dto)).rejects.toMatchObject({
+        status: HttpStatus.UNAUTHORIZED,
+        response: { errorCode: ErrorCode.GOOGLE_EMAIL_NOT_VERIFIED },
+      });
+      expect(usersService.createFromGoogle).not.toHaveBeenCalled();
+    });
+
+    it('should create an inactive account, send the verification email and return PENDING_VERIFICATION for a new user', async () => {
+      const created = makeUserEntity({
+        id: 11,
+        email: profile.email,
+        displayName: profile.displayName!,
+        avatar: profile.avatar,
+        password: null,
+        googleId: profile.googleId,
+        verifyToken: 'verify-token',
+        isActive: false,
+      });
+      usersService.findByGoogleId.mockResolvedValue(null);
+      // 1st findByEmail: lookup -> null; 2nd (inside sendVerificationEmail) -> created
+      usersService.findByEmail
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(created);
+      usersService.createFromGoogle.mockResolvedValue(created);
+
+      const result = await service.loginWithGoogle(dto);
+
+      expect(usersService.createFromGoogle).toHaveBeenCalledWith({
+        email: profile.email,
+        displayName: 'Jane Doe',
+        avatar: profile.avatar,
+        googleId: profile.googleId,
+      });
+      expect(emailProvider.sendEmail).toHaveBeenCalledWith(
+        profile.email,
+        expect.stringContaining('verify your email'),
+        expect.stringContaining('https://fe.example.com/verify'),
+      );
+      expect(result).toEqual(
+        expect.objectContaining({
+          status: GoogleAuthStatus.PENDING_VERIFICATION,
+          id: 11,
+          email: profile.email,
+          isActive: false,
+        }),
+      );
+      expect(result).not.toHaveProperty('accessToken');
+      expect(result).not.toHaveProperty('password');
+      expect(refreshTokenRepository.create).not.toHaveBeenCalled();
+    });
+
+    it('should default displayName to the email local part when Google has no name', async () => {
+      const created = makeUserEntity({
+        email: profile.email,
+        password: null,
+        googleId: profile.googleId,
+        verifyToken: 'verify-token',
+        isActive: false,
+      });
+      googleAuthService.verifyIdToken.mockResolvedValue({
+        ...profile,
+        displayName: null,
+      });
+      usersService.findByGoogleId.mockResolvedValue(null);
+      usersService.findByEmail
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(created);
+      usersService.createFromGoogle.mockResolvedValue(created);
+
+      await service.loginWithGoogle(dto);
+
+      expect(usersService.createFromGoogle).toHaveBeenCalledWith(
+        expect.objectContaining({ displayName: 'jane' }),
+      );
+    });
+
+    it('should resend the verification email and return PENDING_VERIFICATION when the linked account is not verified yet', async () => {
+      const pending = makeUserEntity({
+        id: 12,
+        email: profile.email,
+        googleId: profile.googleId,
+        verifyToken: 'verify-token',
+        isActive: false,
+      });
+      usersService.findByGoogleId.mockResolvedValue(pending);
+      usersService.findByEmail.mockResolvedValue(pending);
+
+      const result = await service.loginWithGoogle(dto);
+
+      expect(usersService.createFromGoogle).not.toHaveBeenCalled();
+      expect(usersService.linkGoogleAccount).not.toHaveBeenCalled();
+      expect(emailProvider.sendEmail).toHaveBeenCalledWith(
+        profile.email,
+        expect.stringContaining('verify your email'),
+        expect.any(String),
+      );
+      expect(result).toEqual(
+        expect.objectContaining({
+          status: GoogleAuthStatus.PENDING_VERIFICATION,
+          id: 12,
+        }),
+      );
+      expect(refreshTokenRepository.create).not.toHaveBeenCalled();
+    });
+
+    it('should link an existing verified email/password account to Google and log it in', async () => {
+      const existing = makeUserEntity({
+        id: 13,
+        email: profile.email,
+        googleId: null,
+        avatar: null,
+        isActive: true,
+      });
+      const linked = { ...existing, googleId: profile.googleId };
+      usersService.findByGoogleId.mockResolvedValue(null);
+      usersService.findByEmail.mockResolvedValue(existing);
+      usersService.linkGoogleAccount.mockResolvedValue(linked);
+      stubTokens();
+
+      const result = await service.loginWithGoogle(dto);
+
+      expect(usersService.linkGoogleAccount).toHaveBeenCalledWith(13, {
+        googleId: profile.googleId,
+        avatar: profile.avatar,
+      });
+      expect(emailProvider.sendEmail).not.toHaveBeenCalled();
+      expect(refreshTokenRepository.create).toHaveBeenCalledWith({
+        userId: 13,
+        tokenHash: 'refresh-hash',
+        expiresAt: new Date('2026-02-01T00:00:00Z'),
+      });
+      expect(result).toEqual(
+        expect.objectContaining({
+          status: GoogleAuthStatus.AUTHENTICATED,
+          id: 13,
+          email: profile.email,
+          accessToken: 'access-token',
+          refreshToken: 'refresh-token',
+        }),
+      );
+      expect(result).not.toHaveProperty('password');
+    });
+
+    it('should log in an already linked, verified account without touching the link', async () => {
+      const linked = makeUserEntity({
+        id: 14,
+        email: profile.email,
+        googleId: profile.googleId,
+        isActive: true,
+      });
+      usersService.findByGoogleId.mockResolvedValue(linked);
+      stubTokens();
+
+      const result = await service.loginWithGoogle(dto);
+
+      expect(usersService.findByEmail).not.toHaveBeenCalled();
+      expect(usersService.linkGoogleAccount).not.toHaveBeenCalled();
+      expect(result).toEqual(
+        expect.objectContaining({
+          status: GoogleAuthStatus.AUTHENTICATED,
+          id: 14,
+          accessToken: 'access-token',
+        }),
+      );
+    });
+
+    it('should throw GOOGLE_ACCOUNT_MISMATCH when the email is already linked to another Google account', async () => {
+      usersService.findByGoogleId.mockResolvedValue(null);
+      usersService.findByEmail.mockResolvedValue(
+        makeUserEntity({ email: profile.email, googleId: 'other-google-sub' }),
+      );
+
+      await expect(service.loginWithGoogle(dto)).rejects.toMatchObject({
+        status: HttpStatus.CONFLICT,
+        response: { errorCode: ErrorCode.GOOGLE_ACCOUNT_MISMATCH },
+      });
+      expect(usersService.linkGoogleAccount).not.toHaveBeenCalled();
+    });
+
+    it('should throw USER_INACTIVE when the matching account was soft-deleted', async () => {
+      usersService.findByGoogleId.mockResolvedValue(
+        makeUserEntity({
+          googleId: profile.googleId,
+          isActive: false,
+          deletedAt: new Date('2026-01-02T00:00:00Z'),
+        }),
+      );
+
+      await expect(service.loginWithGoogle(dto)).rejects.toMatchObject({
+        status: HttpStatus.UNAUTHORIZED,
+        response: { errorCode: ErrorCode.USER_INACTIVE },
+      });
+      expect(emailProvider.sendEmail).not.toHaveBeenCalled();
     });
   });
 

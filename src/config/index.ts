@@ -1,6 +1,7 @@
 export * from './ai.config';
 export * from './app.config';
 export * from './database.config';
+export * from './google.config';
 export * from './jwt.config';
 export * from './notification.config';
 export * from './redis.config';

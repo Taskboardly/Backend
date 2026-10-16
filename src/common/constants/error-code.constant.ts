@@ -15,6 +15,17 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   [ErrorCode.EMAIL_SERVICE_UNAVAILABLE]: 'Email service is unavailable',
   [ErrorCode.INVALID_RESET_TOKEN]: 'Invalid password reset token',
   [ErrorCode.RESET_TOKEN_EXPIRED]: 'Password reset token has expired',
+  [ErrorCode.PASSWORD_NOT_SET]:
+    'This account signs in with Google and has no password yet. Continue with Google or set a password first',
+
+  // Google sign-in
+  [ErrorCode.GOOGLE_AUTH_NOT_CONFIGURED]: 'Google sign-in is not configured',
+  [ErrorCode.INVALID_GOOGLE_TOKEN]:
+    'Google sign-in token is invalid or expired',
+  [ErrorCode.GOOGLE_EMAIL_NOT_VERIFIED]:
+    'The Google account email is not verified',
+  [ErrorCode.GOOGLE_ACCOUNT_MISMATCH]:
+    'This email is already linked to a different Google account',
 
   // General
   [ErrorCode.FORBIDDEN_RESOURCE]: 'Forbidden resource',
