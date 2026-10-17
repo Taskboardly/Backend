@@ -72,11 +72,23 @@ export class UsersService {
     return this.usersRepository.findByGoogleId(googleId);
   }
 
+  /**
+   * Gắn Google ID vào user đã có. `resetCredentials` dùng khi user đó chưa xác minh
+   * email: có thể là người khác đăng ký trước bằng email này với mật khẩu của họ,
+   * nên bỏ mật khẩu cũ và cấp verifyToken mới (Google đã xác minh email → người
+   * đăng nhập Google mới là chủ).
+   */
   async linkGoogleAccount(
     id: number,
     data: { googleId: string; avatar?: string | null },
+    options: { resetCredentials?: boolean } = {},
   ): Promise<UserEntity> {
-    const user = await this.usersRepository.linkGoogleAccount(id, data);
+    const user = await this.usersRepository.linkGoogleAccount(id, {
+      ...data,
+      ...(options.resetCredentials
+        ? { resetCredentials: { verifyToken: generateRandomToken() } }
+        : {}),
+    });
 
     if (!user) {
       this.throwUserNotFound();
@@ -152,17 +164,18 @@ export class UsersService {
     return this.toResponse(user);
   }
 
+  /** Trả entity để MeService dựng MeProfileDto (có `hasPassword`). */
   async updateProfile(
     id: number,
     data: { displayName?: string; avatar?: string; phone?: string },
-  ): Promise<UserResponseDto> {
+  ): Promise<UserEntity> {
     const user = await this.usersRepository.updateProfile(id, data);
 
     if (!user) {
       this.throwUserNotFound();
     }
 
-    return this.toResponse(user);
+    return user;
   }
 
   /**
@@ -211,7 +224,7 @@ export class UsersService {
     await this.usersRepository.resetPassword(id, hashed);
   }
 
-  private async findExistingById(id: number): Promise<UserEntity> {
+  async findExistingById(id: number): Promise<UserEntity> {
     const user = await this.usersRepository.findActiveById(id);
 
     if (!user) {

@@ -185,6 +185,35 @@ describe('UsersRepository', () => {
       });
     });
 
+    it('should clear the password and rotate the verify token when resetCredentials is given', async () => {
+      const existing = makeRawRow({
+        id: 7,
+        avatar: 'https://cdn/own.png',
+        isActive: false,
+      });
+      (prisma.user.findFirst as jest.Mock).mockResolvedValue(existing);
+      (prisma.user.update as jest.Mock).mockResolvedValue({
+        ...existing,
+        googleId: 'google-sub',
+        password: null,
+        verifyToken: 'fresh-token',
+      });
+
+      await repository.linkGoogleAccount(7, {
+        googleId: 'google-sub',
+        resetCredentials: { verifyToken: 'fresh-token' },
+      });
+
+      expect(prisma.user.update).toHaveBeenCalledWith({
+        where: { id: 7 },
+        data: {
+          googleId: 'google-sub',
+          password: null,
+          verifyToken: 'fresh-token',
+        },
+      });
+    });
+
     it('should return null without updating when the user is deleted or missing', async () => {
       (prisma.user.findFirst as jest.Mock).mockResolvedValue(null);
 

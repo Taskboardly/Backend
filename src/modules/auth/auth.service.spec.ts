@@ -398,10 +398,11 @@ describe('AuthService', () => {
 
       const result = await service.loginWithGoogle(dto);
 
-      expect(usersService.linkGoogleAccount).toHaveBeenCalledWith(13, {
-        googleId: profile.googleId,
-        avatar: profile.avatar,
-      });
+      expect(usersService.linkGoogleAccount).toHaveBeenCalledWith(
+        13,
+        { googleId: profile.googleId, avatar: profile.avatar },
+        { resetCredentials: false },
+      );
       expect(emailProvider.sendEmail).not.toHaveBeenCalled();
       expect(refreshTokenRepository.create).toHaveBeenCalledWith({
         userId: 13,
@@ -418,6 +419,56 @@ describe('AuthService', () => {
         }),
       );
       expect(result).not.toHaveProperty('password');
+    });
+
+    it('should drop the old password and rotate the verify token when linking an unverified email/password account', async () => {
+      // Kẻ khác đã đăng ký trước bằng email này (chưa xác minh) với mật khẩu của họ.
+      const preRegistered = makeUserEntity({
+        id: 15,
+        email: profile.email,
+        googleId: null,
+        password: '$2b$10$attacker-password',
+        verifyToken: 'old-token',
+        isActive: false,
+      });
+      const linked = {
+        ...preRegistered,
+        googleId: profile.googleId,
+        password: null,
+        verifyToken: 'new-token',
+      };
+      usersService.findByGoogleId.mockResolvedValue(null);
+      // 1st findByEmail: lookup -> preRegistered; 2nd (sendVerificationEmail) -> linked
+      usersService.findByEmail
+        .mockResolvedValueOnce(preRegistered)
+        .mockResolvedValueOnce(linked);
+      usersService.linkGoogleAccount.mockResolvedValue(linked);
+
+      const result = await service.loginWithGoogle(dto);
+
+      expect(usersService.linkGoogleAccount).toHaveBeenCalledWith(
+        15,
+        { googleId: profile.googleId, avatar: profile.avatar },
+        { resetCredentials: true },
+      );
+      // Mail xác minh dùng token mới, link cũ vô hiệu.
+      const [, verifyEmail, verifyToken] = (
+        urlUtil.getVerificationUrl as jest.Mock
+      ).mock.calls[0] as [unknown, string, string];
+      expect(verifyEmail).toBe(profile.email);
+      expect(verifyToken).toBe('new-token');
+      expect(emailProvider.sendEmail).toHaveBeenCalledWith(
+        profile.email,
+        expect.stringContaining('verify your email'),
+        expect.any(String),
+      );
+      expect(result).toEqual(
+        expect.objectContaining({
+          status: GoogleAuthStatus.PENDING_VERIFICATION,
+          id: 15,
+        }),
+      );
+      expect(refreshTokenRepository.create).not.toHaveBeenCalled();
     });
 
     it('should log in an already linked, verified account without touching the link', async () => {

@@ -145,6 +145,25 @@ describe('UsersService', () => {
       expect(result).toBe(linked);
     });
 
+    it('should pass a fresh verify token to reset credentials when requested', async () => {
+      const linked = makeUserEntity({ id: 3, googleId: 'google-sub' });
+      usersRepository.linkGoogleAccount.mockResolvedValue(linked);
+      jest
+        .spyOn(cryptoUtil, 'generateRandomToken')
+        .mockReturnValue('fresh-token');
+
+      await service.linkGoogleAccount(
+        3,
+        { googleId: 'google-sub' },
+        { resetCredentials: true },
+      );
+
+      expect(usersRepository.linkGoogleAccount).toHaveBeenCalledWith(3, {
+        googleId: 'google-sub',
+        resetCredentials: { verifyToken: 'fresh-token' },
+      });
+    });
+
     it('should throw USER_NOT_FOUND 404 when the repository returns null', async () => {
       usersRepository.linkGoogleAccount.mockResolvedValue(null);
 
@@ -376,7 +395,7 @@ describe('UsersService', () => {
   });
 
   describe('updateProfile', () => {
-    it('should update the profile and return a response dto', async () => {
+    it('should update the profile and return the updated entity', async () => {
       const data = { displayName: 'Profile Name', avatar: 'avatar.png' };
       const updated = makeUserEntity({ id: 6, displayName: 'Profile Name' });
       usersRepository.updateProfile.mockResolvedValue(updated);
@@ -384,8 +403,7 @@ describe('UsersService', () => {
       const result = await service.updateProfile(6, data);
 
       expect(usersRepository.updateProfile).toHaveBeenCalledWith(6, data);
-      expect(result).toBeInstanceOf(UserResponseDto);
-      expect(result.displayName).toBe('Profile Name');
+      expect(result).toBe(updated);
     });
 
     it('should throw USER_NOT_FOUND 404 when the repository returns null', async () => {

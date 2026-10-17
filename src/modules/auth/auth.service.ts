@@ -140,7 +140,8 @@ export class AuthService {
    * Đăng nhập / đăng ký bằng Google nhưng giữ nguyên luồng xác minh email:
    * - Chưa có tài khoản → tạo tài khoản chưa kích hoạt từ hồ sơ Google, gửi mail
    *   xác minh như đăng ký thường, trả PENDING_VERIFICATION (chưa cấp token).
-   * - Có tài khoản nhưng chưa xác minh → gửi lại mail xác minh, PENDING_VERIFICATION.
+   * - Có tài khoản nhưng chưa xác minh → liên kết Google (bỏ mật khẩu cũ nếu có,
+   *   xem bên dưới), gửi lại mail xác minh, PENDING_VERIFICATION.
    * - Có tài khoản đã xác minh (kể cả tạo bằng email/mật khẩu) → liên kết Google
    *   nếu chưa, cấp token như login thường, AUTHENTICATED.
    */
@@ -177,12 +178,16 @@ export class AuthService {
       );
     }
 
+    // Tài khoản chưa xác minh có thể do kẻ khác đăng ký trước bằng email này với
+    // mật khẩu của họ; nếu cứ gắn Google rồi để chủ email xác minh thì kẻ đó đăng
+    // nhập được bằng mật khẩu cũ. Google đã xác minh email → xoá mật khẩu + đổi token.
     const user =
       existingUser.googleId === null
-        ? await this.usersService.linkGoogleAccount(existingUser.id, {
-            googleId: profile.googleId,
-            avatar: profile.avatar,
-          })
+        ? await this.usersService.linkGoogleAccount(
+            existingUser.id,
+            { googleId: profile.googleId, avatar: profile.avatar },
+            { resetCredentials: !existingUser.isActive },
+          )
         : existingUser;
 
     if (!user.isActive) {

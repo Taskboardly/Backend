@@ -32,6 +32,12 @@ type LinkGoogleAccountData = {
   googleId: string;
   /** Chỉ dùng khi user chưa có avatar. */
   avatar?: string | null;
+  /**
+   * Tài khoản chưa xác minh có thể do người khác đăng ký trước bằng email này.
+   * Google đã xác minh email nên người đang đăng nhập mới là chủ: bỏ mật khẩu cũ
+   * và cấp verifyToken mới để link trong mail cũ vô hiệu.
+   */
+  resetCredentials?: { verifyToken: string };
 };
 
 type UpdateUserData = Partial<
@@ -212,6 +218,9 @@ export class UsersRepository extends BasePrismaRepository<
         googleId: data.googleId,
         ...(existing.avatar === null && data.avatar
           ? { avatar: data.avatar }
+          : {}),
+        ...(data.resetCredentials
+          ? { password: null, verifyToken: data.resetCredentials.verifyToken }
           : {}),
       },
     });

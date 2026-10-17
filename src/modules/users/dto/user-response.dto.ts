@@ -4,7 +4,6 @@ export type UserResponseSource = {
   displayName: string;
   avatar: string | null;
   userCode: string | null;
-  password: string | null;
   phone: string | null;
   isActive: boolean;
   createdAt: Date;
@@ -18,8 +17,6 @@ export class UserResponseDto {
   avatar: string | null;
   userCode: string | null;
   phone: string | null;
-  /** False với tài khoản tạo bằng Google chưa đặt mật khẩu (FE đổi form "Đổi" → "Đặt" mật khẩu). */
-  hasPassword: boolean;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
@@ -31,7 +28,6 @@ export class UserResponseDto {
     this.avatar = user.avatar;
     this.userCode = user.userCode;
     this.phone = user.phone;
-    this.hasPassword = user.password !== null;
     this.isActive = user.isActive;
     this.createdAt = user.createdAt.toISOString();
     this.updatedAt = user.updatedAt.toISOString();

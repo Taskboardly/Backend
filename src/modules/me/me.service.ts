@@ -8,7 +8,7 @@ import {
   NOTIFICATION_EVENTS,
   emitNotificationEvent,
 } from '@modules/notifications/notification-events';
-import { UserResponseDto } from '@modules/users/dto/user-response.dto';
+import { MeProfileDto } from './dto/me-profile.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
 
@@ -20,15 +20,19 @@ export class MeService {
     private readonly eventEmitter: EventEmitter2,
   ) {}
 
-  getProfile(user: JwtPayload): Promise<UserResponseDto> {
-    return this.usersService.findOne(user.userId);
+  async getProfile(user: JwtPayload): Promise<MeProfileDto> {
+    const entity = await this.usersService.findExistingById(user.userId);
+
+    return new MeProfileDto(entity);
   }
 
-  updateProfile(
+  async updateProfile(
     user: JwtPayload,
     dto: UpdateProfileDto,
-  ): Promise<UserResponseDto> {
-    return this.usersService.updateProfile(user.userId, dto);
+  ): Promise<MeProfileDto> {
+    const entity = await this.usersService.updateProfile(user.userId, dto);
+
+    return new MeProfileDto(entity);
   }
 
   async changePassword(
@@ -52,13 +56,17 @@ export class MeService {
   async uploadAvatar(
     user: JwtPayload,
     file: UploadedFile,
-  ): Promise<UserResponseDto> {
+  ): Promise<MeProfileDto> {
     const { url } = await this.storageService.upload({
       filename: file.originalname,
       mimeType: file.mimetype,
       buffer: file.buffer!,
     });
 
-    return this.usersService.updateProfile(user.userId, { avatar: url });
+    const entity = await this.usersService.updateProfile(user.userId, {
+      avatar: url,
+    });
+
+    return new MeProfileDto(entity);
   }
 }

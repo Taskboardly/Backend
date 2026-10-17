@@ -4,13 +4,14 @@ import { mock, MockProxy } from 'jest-mock-extended';
 import { BusinessException } from '@common/exceptions/business.exception';
 import { ErrorCode } from '@common/exceptions/error-code';
 import { UsersService } from '@modules/users/users.service';
-import { UserResponseDto } from '@modules/users/dto/user-response.dto';
 import { UploadedFile } from '@common/upload';
 import { StorageService } from '@shared/storage/storage.service';
 import { MeService } from './me.service';
+import { MeProfileDto } from './dto/me-profile.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { makeJwtPayload } from '../../../test/factories/jwt-payload.factory';
+import { makeUserEntity } from '../../../test/factories/user.factory';
 
 describe('MeService', () => {
   let service: MeService;
@@ -27,33 +28,60 @@ describe('MeService', () => {
   });
 
   describe('getProfile', () => {
-    it('should call usersService.findOne with the user id from the token and return its result unchanged', async () => {
+    it('should load the active user by the token id and map it to a MeProfileDto with hasPassword', async () => {
       const user = makeJwtPayload({ userId: 42 });
-      const response = { id: 42, email: 'user@example.com' } as UserResponseDto;
-      usersService.findOne.mockResolvedValue(response);
+      const entity = makeUserEntity({ id: 42, email: 'user@example.com' });
+      usersService.findExistingById.mockResolvedValue(entity);
 
       const result = await service.getProfile(user);
 
-      expect(usersService.findOne).toHaveBeenCalledWith(42);
-      expect(result).toBe(response);
+      expect(usersService.findExistingById).toHaveBeenCalledWith(42);
+      expect(result).toBeInstanceOf(MeProfileDto);
+      expect(result).toEqual(
+        expect.objectContaining({
+          id: 42,
+          email: 'user@example.com',
+          hasPassword: true,
+        }),
+      );
+      expect(result).not.toHaveProperty('password');
+    });
+
+    it('should report hasPassword=false for a Google-created account without a password', async () => {
+      const user = makeJwtPayload({ userId: 43 });
+      usersService.findExistingById.mockResolvedValue(
+        makeUserEntity({ id: 43, password: null, googleId: 'google-sub' }),
+      );
+
+      const result = await service.getProfile(user);
+
+      expect(result.hasPassword).toBe(false);
     });
   });
 
   describe('updateProfile', () => {
-    it('should call usersService.updateProfile with the user id and dto and return its result unchanged', async () => {
+    it('should call usersService.updateProfile with the user id and dto and return a MeProfileDto', async () => {
       const user = makeJwtPayload({ userId: 7 });
       const dto: UpdateProfileDto = {
         displayName: 'John Doe',
         avatar: 'https://example.com/avatar.png',
         phone: '0901234567',
       };
-      const response = { id: 7, displayName: 'John Doe' } as UserResponseDto;
-      usersService.updateProfile.mockResolvedValue(response);
+      usersService.updateProfile.mockResolvedValue(
+        makeUserEntity({ id: 7, displayName: 'John Doe' }),
+      );
 
       const result = await service.updateProfile(user, dto);
 
       expect(usersService.updateProfile).toHaveBeenCalledWith(7, dto);
-      expect(result).toBe(response);
+      expect(result).toBeInstanceOf(MeProfileDto);
+      expect(result).toEqual(
+        expect.objectContaining({
+          id: 7,
+          displayName: 'John Doe',
+          hasPassword: true,
+        }),
+      );
     });
   });
 
@@ -111,11 +139,12 @@ describe('MeService', () => {
         key: 'avatar-key.png',
         url: 'https://storage.example.com/avatar-key.png',
       });
-      const response = {
-        id: 7,
-        avatar: 'https://storage.example.com/avatar-key.png',
-      } as UserResponseDto;
-      usersService.updateProfile.mockResolvedValue(response);
+      usersService.updateProfile.mockResolvedValue(
+        makeUserEntity({
+          id: 7,
+          avatar: 'https://storage.example.com/avatar-key.png',
+        }),
+      );
 
       const result = await service.uploadAvatar(user, file);
 
@@ -127,7 +156,14 @@ describe('MeService', () => {
       expect(usersService.updateProfile).toHaveBeenCalledWith(7, {
         avatar: 'https://storage.example.com/avatar-key.png',
       });
-      expect(result).toBe(response);
+      expect(result).toBeInstanceOf(MeProfileDto);
+      expect(result).toEqual(
+        expect.objectContaining({
+          id: 7,
+          avatar: 'https://storage.example.com/avatar-key.png',
+          hasPassword: true,
+        }),
+      );
     });
   });
 });
