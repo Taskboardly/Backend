@@ -865,6 +865,11 @@ describe('CardsService', () => {
         expect(cardsRepository.move.mock.invocationCallOrder[0]).toBeLessThan(
           cardHistoryService.recordCardUpdate.mock.invocationCallOrder[0],
         );
+        // Ghi lịch sử xong mới phát event, giống update(); chỉ một event.
+        expect(eventEmitter.emit).toHaveBeenCalledTimes(1);
+        expect(
+          cardHistoryService.recordCardUpdate.mock.invocationCallOrder[0],
+        ).toBeLessThan(eventEmitter.emit.mock.invocationCallOrder[0]);
       });
 
       it('should not re-read or record history when the card is reordered within the same column', async () => {

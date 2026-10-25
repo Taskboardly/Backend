@@ -32,8 +32,9 @@ export class RegisterDto {
   @MinLength(8)
   password: string;
 
-  @ApiPropertyOptional({ example: '0900000000' })
+  @ApiPropertyOptional({ maxLength: 32, example: '0900000000' })
   @IsOptional()
   @IsString()
+  @MaxLength(32)
   phone?: string;
 }

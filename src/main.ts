@@ -1,4 +1,5 @@
-import { join } from 'node:path';
+import { ServerResponse } from 'node:http';
+import { extname, join } from 'node:path';
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe, VersioningType } from '@nestjs/common';
 import { NestExpressApplication } from '@nestjs/platform-express';
@@ -18,6 +19,10 @@ import { SocketIoAdapter } from '@modules/notifications/socket/socket-io.adapter
 import { RedisIoAdapter } from '@modules/notifications/socket/redis-io.adapter';
 import { setupBullBoard } from '@modules/notifications/jobs/bull-board.setup';
 import { RedisService } from '@shared/redis/redis.service';
+import {
+  applyUserFileHeaders,
+  mimeTypeForStoredExtension,
+} from '@common/upload/upload.utils';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
@@ -61,8 +66,9 @@ async function bootstrap() {
     credentials: true,
   });
 
-  // helmet phải đăng ký TRƯỚC static assets: express chạy middleware theo thứ
-  // tự, đặt sau thì file trong /uploads được trả về không có nosniff/CSP.
+  // helmet đăng ký TRƯỚC static assets để file trong /uploads cũng đi qua
+  // các header mặc định; riêng CORP (helmet mặc định same-origin) được nới
+  // lại trong setHeaders bên dưới vì avatar nạp bằng <img> từ origin FE.
   app.use(
     helmet({
       contentSecurityPolicy: nodeEnv === AppEnv.Production ? undefined : false,
@@ -71,15 +77,15 @@ async function bootstrap() {
   app.use(compression());
   app.use(cookieParser());
 
-  // Serve uploaded files (attachments) at /uploads — outside the API prefix.
-  // File do người dùng upload: cấm sniff MIME + sandbox CSP để dù có lọt file
-  // HTML/SVG cũng không chạy được script trên origin này (kể cả ở dev, nơi
-  // helmet tắt CSP). Ảnh vẫn hiển thị bình thường qua <img>.
+  // Serve uploaded files (avatar, attachment local) at /uploads — outside the
+  // API prefix. Header theo loại file: nosniff + CORP cross-origin cho tất cả,
+  // CSP sandbox cho mọi thứ không phải ảnh bitmap/PDF (xem applyUserFileHeaders)
+  // để dù có lọt file HTML/SVG cũng không chạy được script trên origin này,
+  // kể cả ở dev nơi helmet tắt CSP.
   app.useStaticAssets(join(process.cwd(), uploadDir), {
     prefix: '/uploads/',
-    setHeaders: (res) => {
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    setHeaders: (res: ServerResponse, filePath: string) => {
+      applyUserFileHeaders(res, mimeTypeForStoredExtension(extname(filePath)));
     },
   });
 

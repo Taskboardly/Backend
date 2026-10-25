@@ -48,3 +48,14 @@ export const MIME_EXTENSIONS: Readonly<Record<string, string>> = {
   'application/zip': '.zip',
   'application/x-zip-compressed': '.zip',
 };
+
+/**
+ * Loại file được phép mở inline mà không cần CSP sandbox: ảnh bitmap không
+ * chứa script, còn PDF thì viewer của Chrome không chạy trong document bị
+ * sandbox. SVG cố ý KHÔNG có ở đây vì trình duyệt thực thi <script> trong
+ * SVG mở trực tiếp.
+ */
+export const INLINE_SAFE_MIME_TYPES: ReadonlySet<string> = new Set([
+  ...IMAGE_MIME_TYPES,
+  'application/pdf',
+]);

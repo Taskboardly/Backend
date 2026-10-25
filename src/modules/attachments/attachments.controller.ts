@@ -1,6 +1,7 @@
 import { Controller, Get, Param, ParseIntPipe, Res } from '@nestjs/common';
 import { Response } from 'express';
 import { CurrentUser } from '@common/decorators/current-user.decorator';
+import { applyUserFileHeaders } from '@common/upload/upload.utils';
 import { JwtPayload } from '@/types/jwt-payload.type';
 import {
   ApiAttachmentsControllerDocs,
@@ -27,12 +28,12 @@ export class AttachmentsController {
       return;
     }
 
-    // File do người dùng upload: cấm sniff + sandbox CSP để SVG/HTML không
-    // chạy được script trên origin API. SVG luôn ép tải về thay vì mở inline,
-    // vì trình duyệt thực thi <script> trong SVG mở trực tiếp.
+    // File do người dùng upload: nosniff + CORP cross-origin (thumbnail <img>
+    // từ origin FE) + CSP sandbox cho loại không phải ảnh/PDF. SVG luôn ép
+    // tải về thay vì mở inline, vì trình duyệt thực thi <script> trong SVG
+    // mở trực tiếp. Nhánh S3 xử lý tương đương qua presigned URL.
     res.setHeader('Content-Type', target.mimeType);
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    applyUserFileHeaders(res, target.mimeType);
     const disposition =
       target.mimeType === 'image/svg+xml' ? 'attachment' : 'inline';
     res.setHeader(
