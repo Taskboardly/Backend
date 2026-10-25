@@ -229,6 +229,25 @@ export class CardsService {
     await this.cardsRepository.move(dto);
 
     if (dto.prevColumnId !== dto.nextColumnId) {
+      // Kéo thả sang cột khác = đổi status → đọc lại card sau move rồi ghi
+      // lịch sử (comment SYSTEM) như update(); reorder cùng cột không ghi gì.
+      const updated = await this.cardsRepository.findActiveById(
+        dto.currentCardId,
+      );
+      if (!updated) {
+        throw new BusinessException(
+          ErrorCode.CARD_NOT_FOUND,
+          HttpStatus.NOT_FOUND,
+        );
+      }
+
+      await this.cardHistoryService.recordCardUpdate(
+        dto.currentCardId,
+        user.userId,
+        card,
+        updated,
+      );
+
       emitNotificationEvent(
         this.eventEmitter,
         NOTIFICATION_EVENTS.CARD_STATUS_CHANGED,
