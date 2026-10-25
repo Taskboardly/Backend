@@ -1,10 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { extname, join } from 'node:path';
+import { join } from 'node:path';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import {
+  GetObjectCommand,
+  PutObjectCommand,
+  S3Client,
+} from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { resolveStoredExtension } from '@common/upload/upload.utils';
 
 export type UploadInput = {
   filename: string;
@@ -72,7 +77,9 @@ export class StorageService {
   }
 
   async upload(input: UploadInput): Promise<UploadResult> {
-    const ext = extname(input.filename);
+    // Đuôi theo mimetype đã qua allow-list, KHÔNG theo tên gốc client gửi
+    // (`x.html` khai image/png sẽ thành `<uuid>.png`, không phải `.html`).
+    const ext = resolveStoredExtension(input.mimeType);
     const filename = `${randomUUID()}${ext}`;
 
     if (this.driver === 's3') {

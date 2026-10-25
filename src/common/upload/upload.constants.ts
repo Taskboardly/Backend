@@ -21,3 +21,30 @@ export const DEFAULT_UPLOAD_MIME_TYPES = [
   ...IMAGE_MIME_TYPES,
   ...DOCUMENT_MIME_TYPES,
 ] as const;
+
+/**
+ * Đuôi file lưu trên storage, suy từ mimetype ĐÃ qua allow-list — không lấy
+ * từ tên file client gửi lên. Tên gốc có thể là `x.html` dù khai
+ * `image/png`; giữ đuôi gốc thì static server trả về text/html và script
+ * chạy trên origin của app. Mimetype không có trong bảng → không có đuôi.
+ */
+export const MIME_EXTENSIONS: Readonly<Record<string, string>> = {
+  'image/jpeg': '.jpg',
+  'image/png': '.png',
+  'image/webp': '.webp',
+  'image/gif': '.gif',
+  'image/svg+xml': '.svg',
+  'application/pdf': '.pdf',
+  'text/plain': '.txt',
+  'text/csv': '.csv',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document':
+    '.docx',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': '.xlsx',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation':
+    '.pptx',
+  'application/msword': '.doc',
+  'application/vnd.ms-excel': '.xls',
+  'application/vnd.ms-powerpoint': '.ppt',
+  'application/zip': '.zip',
+  'application/x-zip-compressed': '.zip',
+};

@@ -27,10 +27,17 @@ export class AttachmentsController {
       return;
     }
 
+    // File do người dùng upload: cấm sniff + sandbox CSP để SVG/HTML không
+    // chạy được script trên origin API. SVG luôn ép tải về thay vì mở inline,
+    // vì trình duyệt thực thi <script> trong SVG mở trực tiếp.
     res.setHeader('Content-Type', target.mimeType);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    const disposition =
+      target.mimeType === 'image/svg+xml' ? 'attachment' : 'inline';
     res.setHeader(
       'Content-Disposition',
-      `inline; filename="${encodeURIComponent(target.fileName)}"`,
+      `${disposition}; filename="${encodeURIComponent(target.fileName)}"`,
     );
     res.sendFile(target.absolutePath);
   }

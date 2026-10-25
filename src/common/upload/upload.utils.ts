@@ -4,6 +4,7 @@ import { ErrorCode } from '@common/exceptions/error-code';
 import {
   DEFAULT_UPLOAD_MAX_FILE_SIZE_BYTES,
   DEFAULT_UPLOAD_MIME_TYPES,
+  MIME_EXTENSIONS,
 } from './upload.constants';
 import {
   UploadedFile,
@@ -116,4 +117,14 @@ export const validateUploadedFiles = (
   }
 
   return files.map((file) => validateUploadedFile(file, options)!);
+};
+
+/**
+ * Đuôi file để lưu trên storage theo mimetype đã kiểm (xem MIME_EXTENSIONS).
+ * Bỏ tham số (`; charset=...`) và không phân biệt hoa thường; mimetype lạ →
+ * chuỗi rỗng để file không bao giờ được serve như HTML/script.
+ */
+export const resolveStoredExtension = (mimeType: string): string => {
+  const normalized = mimeType.split(';')[0].trim().toLowerCase();
+  return MIME_EXTENSIONS[normalized] ?? '';
 };

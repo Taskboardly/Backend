@@ -52,11 +52,6 @@ async function bootstrap() {
     }
   }
 
-  // Serve uploaded files (attachments) at /uploads — outside the API prefix.
-  app.useStaticAssets(join(process.cwd(), uploadDir), {
-    prefix: '/uploads/',
-  });
-
   app.setGlobalPrefix(normalizedPrefix);
   app.enableVersioning({
     type: VersioningType.URI,
@@ -66,6 +61,8 @@ async function bootstrap() {
     credentials: true,
   });
 
+  // helmet phải đăng ký TRƯỚC static assets: express chạy middleware theo thứ
+  // tự, đặt sau thì file trong /uploads được trả về không có nosniff/CSP.
   app.use(
     helmet({
       contentSecurityPolicy: nodeEnv === AppEnv.Production ? undefined : false,
@@ -73,6 +70,18 @@ async function bootstrap() {
   );
   app.use(compression());
   app.use(cookieParser());
+
+  // Serve uploaded files (attachments) at /uploads — outside the API prefix.
+  // File do người dùng upload: cấm sniff MIME + sandbox CSP để dù có lọt file
+  // HTML/SVG cũng không chạy được script trên origin này (kể cả ở dev, nơi
+  // helmet tắt CSP). Ảnh vẫn hiển thị bình thường qua <img>.
+  app.useStaticAssets(join(process.cwd(), uploadDir), {
+    prefix: '/uploads/',
+    setHeaders: (res) => {
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    },
+  });
 
   app.useGlobalPipes(
     new ValidationPipe({
