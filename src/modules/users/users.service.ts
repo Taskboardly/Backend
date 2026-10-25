@@ -15,6 +15,13 @@ import { UserEntity } from './entities/user.entity';
 import { UserResponseDto } from './dto/user-response.dto';
 import { UsersRepository } from './repositories/users.repository';
 
+type CreateUserFromGoogleData = {
+  email: string;
+  displayName?: string;
+  avatar?: string | null;
+  googleId: string;
+};
+
 const USER_SORT_FIELDS = [
   'createdAt',
   'updatedAt',
@@ -43,6 +50,51 @@ export class UsersService {
       phone: dto.phone,
       verifyToken: generateRandomToken(),
     });
+  }
+
+  /**
+   * Tạo tài khoản từ hồ sơ Google. Vẫn là tài khoản chưa kích hoạt (isActive=false)
+   * kèm verifyToken như đăng ký thường: người dùng phải mở mail xác minh trước.
+   * Không có mật khẩu; đặt sau qua PUT /me/password hoặc quên mật khẩu.
+   */
+  createFromGoogle(data: CreateUserFromGoogleData): Promise<UserEntity> {
+    return this.usersRepository.createUser({
+      email: normalizeEmail(data.email),
+      displayName: data.displayName,
+      password: null,
+      avatar: data.avatar,
+      googleId: data.googleId,
+      verifyToken: generateRandomToken(),
+    });
+  }
+
+  findByGoogleId(googleId: string): Promise<UserEntity | null> {
+    return this.usersRepository.findByGoogleId(googleId);
+  }
+
+  /**
+   * Gắn Google ID vào user đã có. `resetCredentials` dùng khi user đó chưa xác minh
+   * email: có thể là người khác đăng ký trước bằng email này với mật khẩu của họ,
+   * nên bỏ mật khẩu cũ và cấp verifyToken mới (Google đã xác minh email → người
+   * đăng nhập Google mới là chủ).
+   */
+  async linkGoogleAccount(
+    id: number,
+    data: { googleId: string; avatar?: string | null },
+    options: { resetCredentials?: boolean } = {},
+  ): Promise<UserEntity> {
+    const user = await this.usersRepository.linkGoogleAccount(id, {
+      ...data,
+      ...(options.resetCredentials
+        ? { resetCredentials: { verifyToken: generateRandomToken() } }
+        : {}),
+    });
+
+    if (!user) {
+      this.throwUserNotFound();
+    }
+
+    return user;
   }
 
   async findAll(
@@ -112,22 +164,28 @@ export class UsersService {
     return this.toResponse(user);
   }
 
+  /** Trả entity để MeService dựng MeProfileDto (có `hasPassword`). */
   async updateProfile(
     id: number,
     data: { displayName?: string; avatar?: string; phone?: string },
-  ): Promise<UserResponseDto> {
+  ): Promise<UserEntity> {
     const user = await this.usersRepository.updateProfile(id, data);
 
     if (!user) {
       this.throwUserNotFound();
     }
 
-    return this.toResponse(user);
+    return user;
   }
 
+  /**
+   * Đổi mật khẩu. Tài khoản tạo bằng Google chưa có mật khẩu thì đây là lần đặt
+   * đầu tiên: không có gì để đối chiếu nên bỏ qua `currentPassword` (user đã
+   * xác thực bằng JWT). Có mật khẩu rồi thì bắt buộc nhập đúng mật khẩu cũ.
+   */
   async changePassword(
     id: number,
-    currentPassword: string,
+    currentPassword: string | undefined,
     newPassword: string,
   ): Promise<void> {
     const user = await this.usersRepository.findActiveById(id);
@@ -136,13 +194,17 @@ export class UsersService {
       this.throwUserNotFound();
     }
 
-    const isMatch = await comparePassword(currentPassword, user.password);
+    if (user.password !== null) {
+      const isMatch =
+        currentPassword !== undefined &&
+        (await comparePassword(currentPassword, user.password));
 
-    if (!isMatch) {
-      throw new BusinessException(
-        ErrorCode.INVALID_CURRENT_PASSWORD,
-        HttpStatus.BAD_REQUEST,
-      );
+      if (!isMatch) {
+        throw new BusinessException(
+          ErrorCode.INVALID_CURRENT_PASSWORD,
+          HttpStatus.BAD_REQUEST,
+        );
+      }
     }
 
     const hashed = await hashPassword(newPassword);
@@ -162,7 +224,7 @@ export class UsersService {
     await this.usersRepository.resetPassword(id, hashed);
   }
 
-  private async findExistingById(id: number): Promise<UserEntity> {
+  async findExistingById(id: number): Promise<UserEntity> {
     const user = await this.usersRepository.findActiveById(id);
 
     if (!user) {

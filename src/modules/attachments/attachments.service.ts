@@ -106,8 +106,10 @@ export class AttachmentsService {
   /**
    * Kiểm tra quyền (phải là thành viên board chứa comment/card sở hữu
    * attachment) rồi trả thông tin để controller stream/redirect file.
-   * Đây là cách duy nhất để truy cập nội dung file — route `/uploads` tĩnh
-   * không tồn tại nữa, tránh lộ file cho người ngoài board.
+   * Response của attachment chỉ trả URL route này, không trả fileKey/fileUrl
+   * thật. Lưu ý: với driver local, file vẫn nằm trong thư mục được serve tĩnh
+   * ở `/uploads` (dùng cho avatar), nên ai biết đúng key UUIDv4 vẫn tải được
+   * không qua kiểm quyền — chấp nhận vì key không đoán được.
    */
   async getDownloadTarget(
     user: JwtPayload,
@@ -119,7 +121,8 @@ export class AttachmentsService {
       throw new NotFoundException('Attachment not found');
     }
 
-    const boardId = attachment.card?.boardId ?? attachment.comment?.card.boardId;
+    const boardId =
+      attachment.card?.boardId ?? attachment.comment?.card.boardId;
     if (!boardId) {
       throw new NotFoundException('Attachment not found');
     }
@@ -128,6 +131,7 @@ export class AttachmentsService {
 
     const target = await this.storageService.getAccessTarget(
       attachment.fileKey,
+      { mimeType: attachment.mimeType, fileName: attachment.fileName },
     );
 
     return {

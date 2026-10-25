@@ -20,9 +20,24 @@ type FindPaginatedUsersParams = {
 type CreateUserData = {
   email: string;
   displayName?: string;
-  password: string;
+  /** Null với tài khoản tạo bằng Google (chưa có mật khẩu). */
+  password: string | null;
   phone?: string;
+  avatar?: string | null;
+  googleId?: string | null;
   verifyToken: string;
+};
+
+type LinkGoogleAccountData = {
+  googleId: string;
+  /** Chỉ dùng khi user chưa có avatar. */
+  avatar?: string | null;
+  /**
+   * Tài khoản chưa xác minh có thể do người khác đăng ký trước bằng email này.
+   * Google đã xác minh email nên người đang đăng nhập mới là chủ: bỏ mật khẩu cũ
+   * và cấp verifyToken mới để link trong mail cũ vô hiệu.
+   */
+  resetCredentials?: { verifyToken: string };
 };
 
 type UpdateUserData = Partial<
@@ -88,6 +103,11 @@ export class UsersRepository extends BasePrismaRepository<
     return user ? this.toEntity(user) : null;
   }
 
+  async findByGoogleId(googleId: string): Promise<UserEntity | null> {
+    const user = await this.delegate.findUnique({ where: { googleId } });
+    return user ? this.toEntity(user) : null;
+  }
+
   async verifyAccount(id: number, token: string): Promise<UserEntity | null> {
     const existing = await this.delegate.findFirst({
       where: { id, verifyToken: token },
@@ -116,9 +136,10 @@ export class UsersRepository extends BasePrismaRepository<
         data: {
           email: data.email,
           displayName,
-          avatar: null,
+          avatar: data.avatar ?? null,
           password: data.password,
           phone: data.phone ?? null,
+          googleId: data.googleId ?? null,
           verifyToken: data.verifyToken,
           isActive: false,
         },
@@ -170,6 +191,38 @@ export class UsersRepository extends BasePrismaRepository<
     const user = await this.delegate.update({
       where: { id },
       data: omitUndefined(data),
+    });
+
+    return this.toEntity(user);
+  }
+
+  /**
+   * Gắn Google ID vào user đã có (đăng ký bằng email trước đó). Không lọc
+   * ACTIVE_FILTER: user chưa xác minh email vẫn được liên kết, chỉ bỏ qua user đã xóa.
+   */
+  async linkGoogleAccount(
+    id: number,
+    data: LinkGoogleAccountData,
+  ): Promise<UserEntity | null> {
+    const existing = await this.delegate.findFirst({
+      where: { id, deletedAt: null },
+    });
+
+    if (!existing) {
+      return null;
+    }
+
+    const user = await this.delegate.update({
+      where: { id },
+      data: {
+        googleId: data.googleId,
+        ...(existing.avatar === null && data.avatar
+          ? { avatar: data.avatar }
+          : {}),
+        ...(data.resetCredentials
+          ? { password: null, verifyToken: data.resetCredentials.verifyToken }
+          : {}),
+      },
     });
 
     return this.toEntity(user);
@@ -233,6 +286,7 @@ export class UsersRepository extends BasePrismaRepository<
       userCode: user.userCode,
       password: user.password,
       phone: user.phone,
+      googleId: user.googleId,
       verifyToken: user.verifyToken,
       resetPasswordToken: user.resetPasswordToken,
       resetPasswordExpiresAt: user.resetPasswordExpiresAt,

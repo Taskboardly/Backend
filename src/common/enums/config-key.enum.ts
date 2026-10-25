@@ -14,6 +14,7 @@ export enum ConfigKey {
   JWT_ACCESS_EXPIRES_IN = 'jwt.accessExpiresIn',
   JWT_REFRESH_EXPIRES_IN = 'jwt.refreshExpiresIn',
   DATABASE_URL = 'database.url',
+  GOOGLE_CLIENT_IDS = 'google.clientIds',
   REDIS_HOST = 'redis.host',
   REDIS_PORT = 'redis.port',
   SOCKET_PATH = 'socket.path',

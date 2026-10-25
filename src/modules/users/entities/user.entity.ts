@@ -4,8 +4,11 @@ export class UserEntity {
   displayName: string;
   avatar: string | null;
   userCode: string | null;
-  password: string;
+  /** Null với tài khoản tạo bằng Google chưa đặt mật khẩu. */
+  password: string | null;
   phone: string | null;
+  /** `sub` của Google ID token; null khi chưa liên kết Google. */
+  googleId: string | null;
   verifyToken: string | null;
   resetPasswordToken: string | null;
   resetPasswordExpiresAt: Date | null;

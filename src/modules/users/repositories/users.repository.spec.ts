@@ -115,6 +115,117 @@ describe('UsersRepository', () => {
     });
   });
 
+  describe('findByGoogleId', () => {
+    it('should look the user up by the unique googleId and map it', async () => {
+      const row = makeRawRow({ id: 5, googleId: 'google-sub' });
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue(row);
+
+      const result = await repository.findByGoogleId('google-sub');
+
+      expect(prisma.user.findUnique).toHaveBeenCalledWith({
+        where: { googleId: 'google-sub' },
+      });
+      expect(result).toEqual(expect.objectContaining({ id: 5 }));
+    });
+
+    it('should return null when no user has that googleId', async () => {
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue(null);
+
+      await expect(repository.findByGoogleId('missing')).resolves.toBeNull();
+    });
+  });
+
+  describe('linkGoogleAccount', () => {
+    it('should set googleId and fill the avatar when the user has none', async () => {
+      const existing = makeRawRow({ id: 7, avatar: null, isActive: false });
+      (prisma.user.findFirst as jest.Mock).mockResolvedValue(existing);
+      (prisma.user.update as jest.Mock).mockResolvedValue({
+        ...existing,
+        googleId: 'google-sub',
+        avatar: 'https://lh3.googleusercontent.com/a/photo',
+      });
+
+      const result = await repository.linkGoogleAccount(7, {
+        googleId: 'google-sub',
+        avatar: 'https://lh3.googleusercontent.com/a/photo',
+      });
+
+      // Không lọc isActive: user chưa xác minh vẫn được liên kết, chỉ bỏ user đã xóa.
+      expect(prisma.user.findFirst).toHaveBeenCalledWith({
+        where: { id: 7, deletedAt: null },
+      });
+      expect(prisma.user.update).toHaveBeenCalledWith({
+        where: { id: 7 },
+        data: {
+          googleId: 'google-sub',
+          avatar: 'https://lh3.googleusercontent.com/a/photo',
+        },
+      });
+      expect(result).toEqual(
+        expect.objectContaining({ id: 7, googleId: 'google-sub' }),
+      );
+    });
+
+    it('should keep the existing avatar when the user already has one', async () => {
+      const existing = makeRawRow({ id: 7, avatar: 'https://cdn/own.png' });
+      (prisma.user.findFirst as jest.Mock).mockResolvedValue(existing);
+      (prisma.user.update as jest.Mock).mockResolvedValue({
+        ...existing,
+        googleId: 'google-sub',
+      });
+
+      await repository.linkGoogleAccount(7, {
+        googleId: 'google-sub',
+        avatar: 'https://lh3.googleusercontent.com/a/photo',
+      });
+
+      expect(prisma.user.update).toHaveBeenCalledWith({
+        where: { id: 7 },
+        data: { googleId: 'google-sub' },
+      });
+    });
+
+    it('should clear the password and rotate the verify token when resetCredentials is given', async () => {
+      const existing = makeRawRow({
+        id: 7,
+        avatar: 'https://cdn/own.png',
+        isActive: false,
+      });
+      (prisma.user.findFirst as jest.Mock).mockResolvedValue(existing);
+      (prisma.user.update as jest.Mock).mockResolvedValue({
+        ...existing,
+        googleId: 'google-sub',
+        password: null,
+        verifyToken: 'fresh-token',
+      });
+
+      await repository.linkGoogleAccount(7, {
+        googleId: 'google-sub',
+        resetCredentials: { verifyToken: 'fresh-token' },
+      });
+
+      expect(prisma.user.update).toHaveBeenCalledWith({
+        where: { id: 7 },
+        data: {
+          googleId: 'google-sub',
+          password: null,
+          verifyToken: 'fresh-token',
+        },
+      });
+    });
+
+    it('should return null without updating when the user is deleted or missing', async () => {
+      (prisma.user.findFirst as jest.Mock).mockResolvedValue(null);
+
+      const result = await repository.linkGoogleAccount(99, {
+        googleId: 'google-sub',
+      });
+
+      expect(result).toBeNull();
+      expect(prisma.user.update).not.toHaveBeenCalled();
+    });
+  });
+
   describe('verifyAccount', () => {
     it('should return null without updating when no user matches the id and token', async () => {
       (prisma.user.findFirst as jest.Mock).mockResolvedValue(null);
@@ -180,11 +291,38 @@ describe('UsersRepository', () => {
           avatar: null,
           password: 'hashed',
           phone: '0123456789',
+          googleId: null,
           verifyToken: 'token',
           isActive: false,
         },
       });
       expect(result.email).toBe('new@example.com');
+    });
+
+    it('should create a Google user with no password, the Google id and avatar', async () => {
+      mockCreateFlow(2, 'jane@gmail.com');
+
+      await repository.createUser({
+        email: 'jane@gmail.com',
+        displayName: 'Jane Doe',
+        password: null,
+        avatar: 'https://lh3.googleusercontent.com/a/photo',
+        googleId: 'google-sub',
+        verifyToken: 'token',
+      });
+
+      expect(prisma.user.create).toHaveBeenCalledWith({
+        data: {
+          email: 'jane@gmail.com',
+          displayName: 'Jane Doe',
+          avatar: 'https://lh3.googleusercontent.com/a/photo',
+          password: null,
+          phone: null,
+          googleId: 'google-sub',
+          verifyToken: 'token',
+          isActive: false,
+        },
+      });
     });
 
     it('should assign a userCode derived from the new user id', async () => {

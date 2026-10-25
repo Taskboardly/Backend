@@ -17,14 +17,14 @@ describe('ChangePasswordDto', () => {
     expect(errors).toHaveLength(0);
   });
 
-  it('should fail validation when currentPassword is missing', async () => {
+  it('should pass validation when currentPassword is omitted (first password of a Google account)', async () => {
     const dto = plainToInstance(ChangePasswordDto, {
       newPassword: 'newPassword123',
     });
 
     const errors = await validate(dto, VALIDATOR_OPTIONS);
 
-    expect(errors.some((e) => e.property === 'currentPassword')).toBe(true);
+    expect(errors).toHaveLength(0);
   });
 
   it('should fail validation when currentPassword is not a string', async () => {

@@ -12,7 +12,7 @@ import {
 import { ApiErrorResponseDto } from '@common/dto/response.dto';
 import { ApiItemResponse } from '@common/decorators/api-response.decorator';
 import { ApiSingleFileUploadDocs, IMAGE_MIME_TYPES } from '@common/upload';
-import { UserResponseDto } from '@modules/users/dto/user-response.dto';
+import { MeProfileDto } from '../dto/me-profile.dto';
 
 const authDocs = [
   ApiCookieAuth('accessToken'),
@@ -39,7 +39,7 @@ export function ApiGetProfileDocs() {
       description: 'Return the profile of the currently authenticated user.',
     }),
     ...authDocs,
-    ApiItemResponse(UserResponseDto, {
+    ApiItemResponse(MeProfileDto, {
       description: 'Current user profile.',
     }),
   );
@@ -52,7 +52,7 @@ export function ApiUpdateProfileDocs() {
       description: 'Update displayName, avatar, or phone of the current user.',
     }),
     ...authDocs,
-    ApiItemResponse(UserResponseDto, {
+    ApiItemResponse(MeProfileDto, {
       description: 'Updated profile.',
     }),
     ApiBadRequestResponse({
@@ -74,7 +74,7 @@ export function ApiUploadAvatarDocs() {
       fieldName: 'avatar',
       allowedMimeTypes: IMAGE_MIME_TYPES,
     }),
-    ApiItemResponse(UserResponseDto, {
+    ApiItemResponse(MeProfileDto, {
       description: 'Updated profile with the new avatar URL.',
     }),
     ApiBadRequestResponse({
@@ -89,12 +89,14 @@ export function ApiChangePasswordDocs() {
     ApiOperation({
       summary: 'Change password',
       description:
-        'Verify current password then replace it with the new password.',
+        'Verify current password then replace it with the new password. ' +
+        'A Google-created account without a password may omit currentPassword to set its first one.',
     }),
     ...authDocs,
     ApiNoContentResponse({ description: 'Password changed successfully.' }),
     ApiBadRequestResponse({
-      description: 'Current password is incorrect or payload is invalid.',
+      description:
+        'Current password is incorrect (or missing while one is set) or payload is invalid.',
       type: ApiErrorResponseDto,
     }),
   );

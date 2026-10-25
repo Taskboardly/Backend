@@ -1,6 +1,7 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import { GoogleAuthStatus } from '@common/enums/google-auth-status.enum';
 import { BusinessException } from '@common/exceptions/business.exception';
 import { ErrorCode } from '@common/exceptions/error-code';
 import {
@@ -22,9 +23,11 @@ import {
 } from '@modules/notifications/notification-events';
 import { EMAIL_PROVIDER, EmailProvider } from '../../providers/brevo.provider';
 import { ForgotPasswordDto } from './dto/forgot-password.dto';
+import { GoogleLoginDto } from './dto/google-login.dto';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
+import { GoogleAuthService, GoogleProfile } from './google-auth.service';
 import { RefreshTokenRepository } from './repositories/refresh-token.repository';
 import { TokenService } from './token.service';
 
@@ -51,6 +54,14 @@ type TokenResponse = {
   refreshToken: string;
 };
 
+/**
+ * Kết quả đăng nhập Google: đã có phiên (kèm token) hoặc mới gửi mail xác minh.
+ * Union phân biệt theo `status` để controller chỉ set cookie khi thật sự đăng nhập.
+ */
+export type GoogleLoginResponse =
+  | (LoginResponse & { status: GoogleAuthStatus.AUTHENTICATED })
+  | (UserResponse & { status: GoogleAuthStatus.PENDING_VERIFICATION });
+
 type AuthUserSource = {
   id: number;
   email: string;
@@ -70,6 +81,7 @@ export class AuthService {
     @Inject(EMAIL_PROVIDER)
     private readonly emailProvider: EmailProvider,
     private readonly eventEmitter: EventEmitter2,
+    private readonly googleAuthService: GoogleAuthService,
   ) {}
 
   async register(dto: RegisterDto): Promise<UserResponse> {
@@ -104,6 +116,14 @@ export class AuthService {
       );
     }
 
+    // Tài khoản tạo bằng Google chưa đặt mật khẩu: báo rõ thay vì "sai mật khẩu".
+    if (user.password === null) {
+      throw new BusinessException(
+        ErrorCode.PASSWORD_NOT_SET,
+        HttpStatus.UNAUTHORIZED,
+      );
+    }
+
     const passwordMatched = await comparePassword(dto.password, user.password);
 
     if (!passwordMatched) {
@@ -114,6 +134,71 @@ export class AuthService {
     }
 
     return this.buildLoginResponse(user);
+  }
+
+  /**
+   * Đăng nhập / đăng ký bằng Google nhưng giữ nguyên luồng xác minh email:
+   * - Chưa có tài khoản → tạo tài khoản chưa kích hoạt từ hồ sơ Google, gửi mail
+   *   xác minh như đăng ký thường, trả PENDING_VERIFICATION (chưa cấp token).
+   * - Có tài khoản nhưng chưa xác minh → liên kết Google (bỏ mật khẩu cũ nếu có,
+   *   xem bên dưới), gửi lại mail xác minh, PENDING_VERIFICATION.
+   * - Có tài khoản đã xác minh (kể cả tạo bằng email/mật khẩu) → liên kết Google
+   *   nếu chưa, cấp token như login thường, AUTHENTICATED.
+   */
+  async loginWithGoogle(dto: GoogleLoginDto): Promise<GoogleLoginResponse> {
+    const profile = await this.googleAuthService.verifyIdToken(dto.idToken);
+
+    // Email Google chưa xác minh thì không thể dùng để ghép với tài khoản sẵn có.
+    if (!profile.emailVerified) {
+      throw new BusinessException(
+        ErrorCode.GOOGLE_EMAIL_NOT_VERIFIED,
+        HttpStatus.UNAUTHORIZED,
+      );
+    }
+
+    const existingUser = await this.findUserForGoogleProfile(profile);
+
+    if (!existingUser) {
+      const newUser = await this.usersService.createFromGoogle({
+        email: profile.email,
+        displayName: profile.displayName ?? profile.email.split('@')[0],
+        avatar: profile.avatar,
+        googleId: profile.googleId,
+      });
+
+      await this.sendVerificationEmail(newUser);
+
+      return this.toPendingVerificationResponse(newUser);
+    }
+
+    if (existingUser.deletedAt !== null) {
+      throw new BusinessException(
+        ErrorCode.USER_INACTIVE,
+        HttpStatus.UNAUTHORIZED,
+      );
+    }
+
+    // Tài khoản chưa xác minh có thể do kẻ khác đăng ký trước bằng email này với
+    // mật khẩu của họ; nếu cứ gắn Google rồi để chủ email xác minh thì kẻ đó đăng
+    // nhập được bằng mật khẩu cũ. Google đã xác minh email → xoá mật khẩu + đổi token.
+    const user =
+      existingUser.googleId === null
+        ? await this.usersService.linkGoogleAccount(
+            existingUser.id,
+            { googleId: profile.googleId, avatar: profile.avatar },
+            { resetCredentials: !existingUser.isActive },
+          )
+        : existingUser;
+
+    if (!user.isActive) {
+      await this.sendVerificationEmail(user);
+
+      return this.toPendingVerificationResponse(user);
+    }
+
+    const loginResponse = await this.buildLoginResponse(user);
+
+    return { ...loginResponse, status: GoogleAuthStatus.AUTHENTICATED };
   }
 
   async verifyAccount(dto: {
@@ -285,6 +370,42 @@ export class AuthService {
     }
 
     return this.toUserResponse(new UserResponseDto(user));
+  }
+
+  /**
+   * Ưu tiên tìm theo Google ID (đã liên kết), rồi theo email để ghép với tài
+   * khoản đăng ký bằng email/mật khẩu. Email đã gắn một Google ID khác → từ chối.
+   */
+  private async findUserForGoogleProfile(
+    profile: GoogleProfile,
+  ): Promise<UserEntity | null> {
+    const byGoogleId = await this.usersService.findByGoogleId(profile.googleId);
+
+    if (byGoogleId) {
+      return byGoogleId;
+    }
+
+    const byEmail = await this.usersService.findByEmail(profile.email);
+
+    if (
+      byEmail &&
+      byEmail.googleId !== null &&
+      byEmail.googleId !== profile.googleId
+    ) {
+      throw new BusinessException(
+        ErrorCode.GOOGLE_ACCOUNT_MISMATCH,
+        HttpStatus.CONFLICT,
+      );
+    }
+
+    return byEmail;
+  }
+
+  private toPendingVerificationResponse(user: UserEntity): GoogleLoginResponse {
+    return {
+      ...this.toUserResponse(new UserResponseDto(user)),
+      status: GoogleAuthStatus.PENDING_VERIFICATION,
+    };
   }
 
   private async sendVerificationEmail(user: UserEntity): Promise<void> {

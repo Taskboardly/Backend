@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { GoogleAuthStatus } from '@common/enums/google-auth-status.enum';
 
 export class AuthUserResponseDto {
   @ApiProperty({ example: 1 })
@@ -32,6 +33,29 @@ export class LoginResponseDto extends AuthUserResponseDto {
 
   @ApiProperty({ example: '<jwt>' })
   refreshToken: string;
+}
+
+export class GoogleLoginResponseDto extends AuthUserResponseDto {
+  @ApiProperty({
+    enum: GoogleAuthStatus,
+    example: GoogleAuthStatus.AUTHENTICATED,
+    description:
+      'AUTHENTICATED: cookies/tokens issued. PENDING_VERIFICATION: account is new or ' +
+      'not yet verified, a verification email was sent and no session was created.',
+  })
+  status: GoogleAuthStatus;
+
+  @ApiPropertyOptional({
+    example: '<jwt>',
+    description: 'Only present when status is AUTHENTICATED.',
+  })
+  accessToken?: string;
+
+  @ApiPropertyOptional({
+    example: '<jwt>',
+    description: 'Only present when status is AUTHENTICATED.',
+  })
+  refreshToken?: string;
 }
 
 export class RefreshTokenResponseDto {

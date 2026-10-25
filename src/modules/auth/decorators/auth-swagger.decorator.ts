@@ -8,6 +8,7 @@ import {
   ApiNotFoundResponse,
   ApiOperation,
   ApiResponse,
+  ApiServiceUnavailableResponse,
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
@@ -18,6 +19,7 @@ import {
 } from '@common/decorators/api-response.decorator';
 import {
   AuthUserResponseDto,
+  GoogleLoginResponseDto,
   LoginResponseDto,
   LogoutResponseDto,
   MessageResponseDto,
@@ -64,7 +66,42 @@ export function ApiLoginDocs() {
       type: ApiErrorResponseDto,
     }),
     ApiUnauthorizedResponse({
-      description: 'Invalid credentials or inactive account.',
+      description:
+        'Invalid credentials, inactive account, or Google-only account without a password.',
+      type: ApiErrorResponseDto,
+    }),
+  );
+}
+
+export function ApiGoogleLoginDocs() {
+  return applyDecorators(
+    ApiOperation({
+      summary: 'Sign in / sign up with Google',
+      description:
+        'Verify a Google ID token. New (or not yet verified) accounts are created inactive and ' +
+        'receive the same verification email as a normal registration (status PENDING_VERIFICATION). ' +
+        'Verified accounts are logged in: cookies are set and tokens returned (status AUTHENTICATED). ' +
+        'An existing email/password account with the same verified email is linked to the Google account.',
+    }),
+    ApiItemResponse(GoogleLoginResponseDto, {
+      description: 'Logged in, or verification email sent.',
+    }),
+    ApiBadRequestResponse({
+      description: 'Missing idToken.',
+      type: ApiErrorResponseDto,
+    }),
+    ApiUnauthorizedResponse({
+      description:
+        'Google token invalid/expired, Google email not verified, or account deactivated.',
+      type: ApiErrorResponseDto,
+    }),
+    ApiConflictResponse({
+      description: 'Email already linked to a different Google account.',
+      type: ApiErrorResponseDto,
+    }),
+    ApiServiceUnavailableResponse({
+      description:
+        'Google sign-in not configured or email service unavailable.',
       type: ApiErrorResponseDto,
     }),
   );

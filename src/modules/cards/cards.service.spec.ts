@@ -14,6 +14,7 @@ import { CardHistoryService } from './card-history.service';
 import { CardsRepository } from './repositories/cards.repository';
 import { CreateCardDto, MoveCardDto, UpdateCardDto } from './dto/card.dto';
 import {
+  makeCardColumn,
   makeCardRecord,
   makeCardUser,
 } from '../../../test/factories/card.factory';
@@ -817,6 +818,87 @@ describe('CardsService', () => {
 
         expect(cardsRepository.move).toHaveBeenCalledWith(baseDto);
         expect(result).toEqual({ updateResult: 'Successfully!' });
+      });
+    });
+
+    describe('history', () => {
+      const setupMove = (dto: MoveCardDto) => {
+        boardAccessService.ensureRole.mockResolvedValue(undefined as never);
+        cardsRepository.findActiveColumnWithBoard
+          .mockResolvedValueOnce({ id: dto.prevColumnId, boardId: 1 })
+          .mockResolvedValueOnce({ id: dto.nextColumnId, boardId: 1 });
+        cardsRepository.countCardsInColumn.mockResolvedValue(0 as never);
+        cardsRepository.countNextColumnCardsForMove.mockResolvedValue(
+          1 as never,
+        );
+        cardsRepository.move.mockResolvedValue(undefined as never);
+      };
+
+      it('should record the status change with the pre-move and re-read snapshots when the column changes', async () => {
+        const record: any = makeCardRecord({
+          id: 1,
+          boardId: 1,
+          columnId: 10,
+          column: makeCardColumn({ id: 10, title: 'To Do' }),
+        });
+        const moved: any = makeCardRecord({
+          id: 1,
+          boardId: 1,
+          columnId: 20,
+          column: makeCardColumn({ id: 20, title: 'In Progress' }),
+        });
+        cardsRepository.findActiveById
+          .mockResolvedValueOnce(record)
+          .mockResolvedValueOnce(moved);
+        setupMove(baseDto);
+
+        await service.move(user, baseDto);
+
+        expect(cardsRepository.findActiveById).toHaveBeenCalledTimes(2);
+        expect(cardHistoryService.recordCardUpdate).toHaveBeenCalledTimes(1);
+        expect(cardHistoryService.recordCardUpdate).toHaveBeenCalledWith(
+          baseDto.currentCardId,
+          user.userId,
+          record,
+          moved,
+        );
+        expect(cardsRepository.move.mock.invocationCallOrder[0]).toBeLessThan(
+          cardHistoryService.recordCardUpdate.mock.invocationCallOrder[0],
+        );
+        // Ghi lịch sử xong mới phát event, giống update(); chỉ một event.
+        expect(eventEmitter.emit).toHaveBeenCalledTimes(1);
+        expect(
+          cardHistoryService.recordCardUpdate.mock.invocationCallOrder[0],
+        ).toBeLessThan(eventEmitter.emit.mock.invocationCallOrder[0]);
+      });
+
+      it('should not re-read or record history when the card is reordered within the same column', async () => {
+        const dto: MoveCardDto = { ...baseDto, nextColumnId: 10 };
+        const record: any = makeCardRecord({ boardId: 1, columnId: 10 });
+        cardsRepository.findActiveById.mockResolvedValue(record);
+        setupMove(dto);
+
+        await service.move(user, dto);
+
+        expect(cardsRepository.move).toHaveBeenCalledTimes(1);
+        expect(cardsRepository.findActiveById).toHaveBeenCalledTimes(1);
+        expect(cardHistoryService.recordCardUpdate).not.toHaveBeenCalled();
+      });
+
+      it('should throw CARD_NOT_FOUND when the card disappears between move and refetch', async () => {
+        const record: any = makeCardRecord({ boardId: 1, columnId: 10 });
+        cardsRepository.findActiveById
+          .mockResolvedValueOnce(record)
+          .mockResolvedValueOnce(null);
+        setupMove(baseDto);
+
+        await expect(service.move(user, baseDto)).rejects.toMatchObject({
+          response: expect.objectContaining({
+            errorCode: ErrorCode.CARD_NOT_FOUND,
+          }),
+        });
+        expect(cardHistoryService.recordCardUpdate).not.toHaveBeenCalled();
+        expect(eventEmitter.emit).not.toHaveBeenCalled();
       });
     });
   });

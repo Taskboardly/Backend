@@ -41,6 +41,11 @@ REDIS_PORT=6379
 
 `JWT_ACCESS_SECRET` và `JWT_REFRESH_SECRET` cần tối thiểu 16 ký tự.
 
+Đăng nhập bằng Google (tuỳ chọn): đặt `GOOGLE_CLIENT_ID` là OAuth 2.0 Client ID
+loại *Web application* (Google Cloud Console → APIs & Services → Credentials),
+trùng với `NEXT_PUBLIC_GOOGLE_CLIENT_ID` của FE. Để trống thì app vẫn chạy, chỉ
+`POST /api/v1/auth/google` trả `GOOGLE_AUTH_NOT_CONFIGURED`.
+
 PostgreSQL dùng qua Prisma cho dữ liệu quan hệ và user/auth.
 
 ## Cách khuyên dùng khi dev/debug
@@ -299,6 +304,10 @@ Trong file log, tìm theo `requestId` để xem stack trace và thông tin chi t
 
 - `POST /api/v1/auth/register`
 - `POST /api/v1/auth/login`
+- `POST /api/v1/auth/google` — body `{ idToken }` (Google ID token từ FE). Tài khoản mới
+  hoặc chưa xác minh → tạo/giữ trạng thái chưa kích hoạt, gửi mail xác minh như đăng ký
+  thường, trả `status: PENDING_VERIFICATION`. Tài khoản đã xác minh → liên kết Google
+  (nếu chưa) và đăng nhập, trả `status: AUTHENTICATED` kèm token/cookie.
 - `GET /api/v1/auth/me`
 - `GET /api/v1/users`
 - `GET /api/v1/users/:id`

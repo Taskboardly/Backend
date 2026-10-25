@@ -1,15 +1,26 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { extname, join } from 'node:path';
+import { join } from 'node:path';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import {
+  GetObjectCommand,
+  PutObjectCommand,
+  S3Client,
+} from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { resolveStoredExtension } from '@common/upload/upload.utils';
 
 export type UploadInput = {
+  /** Tên gốc client gửi — chỉ để log/debug; đuôi file lưu lấy từ mimeType. */
   filename: string;
   mimeType: string;
   buffer: Buffer;
+};
+
+export type AccessTargetOptions = {
+  mimeType?: string;
+  fileName?: string;
 };
 
 export type UploadResult = {
@@ -72,7 +83,9 @@ export class StorageService {
   }
 
   async upload(input: UploadInput): Promise<UploadResult> {
-    const ext = extname(input.filename);
+    // Đuôi theo mimetype đã qua allow-list, KHÔNG theo tên gốc client gửi
+    // (`x.html` khai image/png sẽ thành `<uuid>.png`, không phải `.html`).
+    const ext = resolveStoredExtension(input.mimeType);
     const filename = `${randomUUID()}${ext}`;
 
     if (this.driver === 's3') {
@@ -128,11 +141,27 @@ export class StorageService {
    * presigned URL để redirect). Dùng cho endpoint download có kiểm tra quyền
    * — không lộ URL storage thật (S3 bucket có thể để private).
    */
-  async getAccessTarget(key: string): Promise<AccessTarget> {
+  async getAccessTarget(
+    key: string,
+    options: AccessTargetOptions = {},
+  ): Promise<AccessTarget> {
     if (this.driver === 's3') {
+      // SVG ép tải về như nhánh local (controller không set được header khi
+      // redirect, nên gắn vào presigned URL để S3 trả Content-Disposition).
+      const forceDownload = options.mimeType === 'image/svg+xml';
       const url = await getSignedUrl(
         this.getS3Client(),
-        new GetObjectCommand({ Bucket: this.s3Options.bucket, Key: key }),
+        new GetObjectCommand({
+          Bucket: this.s3Options.bucket,
+          Key: key,
+          ...(forceDownload
+            ? {
+                ResponseContentDisposition: `attachment; filename="${encodeURIComponent(
+                  options.fileName ?? key,
+                )}"`,
+              }
+            : {}),
+        }),
         { expiresIn: 300 },
       );
       return { type: 'redirect', url };

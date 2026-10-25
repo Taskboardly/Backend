@@ -73,8 +73,11 @@ model User {
   displayName            String    @map("display_name")
   avatar                 String?
   userCode               String?   @unique(map: "uq_users_user_code") @map("user_code")
-  password               String
+  // Null với tài khoản tạo bằng Google chưa đặt mật khẩu.
+  password               String?
   phone                  String?
+  // `sub` của Google ID token; gắn khi đăng nhập/đăng ký bằng Google.
+  googleId               String?   @unique(map: "uq_users_google_id") @map("google_id")
   verifyToken            String?   @map("verify_token")
   resetPasswordToken     String?   @map("reset_password_token")
   resetPasswordExpiresAt DateTime? @map("reset_password_expires_at")

@@ -37,7 +37,8 @@ export function ApiDownloadAttachmentDocs() {
       description:
         'Trả nội dung file (redirect tới presigned URL nếu dùng S3, hoặc ' +
         'stream trực tiếp nếu lưu local). Chỉ thành viên board chứa ' +
-        'comment/card sở hữu attachment mới truy cập được.',
+        'comment/card sở hữu attachment mới truy cập được. Ảnh/PDF mở ' +
+        'inline; SVG luôn trả Content-Disposition: attachment.',
     }),
     ApiParam({ name: 'id', type: Number, example: 1 }),
     ...authDocs,

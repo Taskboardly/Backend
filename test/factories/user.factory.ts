@@ -8,6 +8,7 @@ export const makeUserEntity = (over: Partial<UserEntity> = {}): UserEntity => ({
   userCode: null,
   password: '$2b$10$hashedpassword',
   phone: null,
+  googleId: null,
   verifyToken: null,
   resetPasswordToken: null,
   resetPasswordExpiresAt: null,
