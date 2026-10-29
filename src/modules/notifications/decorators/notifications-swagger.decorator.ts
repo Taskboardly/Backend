@@ -3,7 +3,6 @@ import {
   ApiBadRequestResponse,
   ApiBearerAuth,
   ApiBody,
-  ApiCookieAuth,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
@@ -30,7 +29,6 @@ import {
 } from '../dto/notification-preference.dto';
 
 const authDocs = [
-  ApiCookieAuth('accessToken'),
   ApiBearerAuth('bearer'),
   ApiUnauthorizedResponse({
     description: 'Missing or invalid access token.',

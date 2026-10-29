@@ -44,6 +44,8 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   [ErrorCode.BOARD_MEMBER_NOT_FOUND]: 'Board member not found',
   [ErrorCode.CANNOT_REMOVE_LAST_ADMIN]:
     'Cannot remove or demote the last admin of the board',
+  [ErrorCode.BOARD_ROLE_CHANGE_FORBIDDEN]:
+    'Only an admin can assign the admin role or manage an admin member, and you cannot change or remove your own membership',
 
   // Card
   [ErrorCode.CARD_NOT_FOUND]: 'Card not found',

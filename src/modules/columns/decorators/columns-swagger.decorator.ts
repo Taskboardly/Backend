@@ -2,7 +2,6 @@ import { applyDecorators } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
-  ApiCookieAuth,
   ApiForbiddenResponse,
   ApiNotFoundResponse,
   ApiOperation,
@@ -23,7 +22,6 @@ import {
 } from '../dto/column-response.dto';
 
 const authDocs = [
-  ApiCookieAuth('accessToken'),
   ApiBearerAuth('bearer'),
   ApiUnauthorizedResponse({
     description: 'Missing or invalid access token.',

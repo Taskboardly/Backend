@@ -2,7 +2,6 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
-import { Request } from 'express';
 import { JwtPayload } from '@/types/jwt-payload.type';
 import { BusinessException } from '@common/exceptions/business.exception';
 import { ErrorCode } from '@common/exceptions/error-code';
@@ -17,10 +16,9 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     const secretOrKey = configService.getOrThrow<string>('jwt.accessSecret');
 
     super({
-      jwtFromRequest: ExtractJwt.fromExtractors([
-        (request: Request) => request?.cookies?.accessToken,
-        ExtractJwt.fromAuthHeaderAsBearerToken(),
-      ]),
+      // Chỉ nhận Bearer: cookie accessToken (SameSite=None ở prod) khiến form
+      // POST chéo site qua được auth → CSRF. Refresh token vẫn ở cookie httpOnly.
+      jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
       secretOrKey,
     });

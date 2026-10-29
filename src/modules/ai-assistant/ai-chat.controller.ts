@@ -14,7 +14,6 @@ import {
 import {
   ApiBearerAuth,
   ApiBody,
-  ApiCookieAuth,
   ApiForbiddenResponse,
   ApiNotFoundResponse,
   ApiOperation,
@@ -46,7 +45,6 @@ import { AiChatService } from './ai-chat.service';
 import { AiConversationsService } from './ai-conversations.service';
 
 @ApiTags('ai')
-@ApiCookieAuth('accessToken')
 @ApiBearerAuth('bearer')
 @ApiUnauthorizedResponse({ type: ApiErrorResponseDto })
 @Controller('ai')

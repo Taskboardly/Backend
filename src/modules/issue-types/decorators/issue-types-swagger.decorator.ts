@@ -3,7 +3,6 @@ import {
   ApiBadRequestResponse,
   ApiBearerAuth,
   ApiConflictResponse,
-  ApiCookieAuth,
   ApiForbiddenResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
@@ -25,7 +24,6 @@ import {
 } from '../dto/issue-type-response.dto';
 
 const authDocs = [
-  ApiCookieAuth('accessToken'),
   ApiBearerAuth('bearer'),
   ApiUnauthorizedResponse({
     description: 'Missing or invalid access token.',

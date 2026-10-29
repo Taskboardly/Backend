@@ -13,6 +13,10 @@ import {
 import { EMAIL_PROVIDER, EmailProvider } from '@/providers/brevo.provider';
 import { JwtPayload } from '@/types/jwt-payload.type';
 import { BoardMembersService } from '@modules/board-members/board-members.service';
+import {
+  BoardAccessService,
+  ensureCanManageBoardRole,
+} from '@modules/boards/board-access.service';
 import { BoardsService } from '@modules/boards/boards.service';
 import {
   NOTIFICATION_EVENTS,
@@ -38,6 +42,7 @@ export class InvitationsService {
     private readonly invitationsRepository: InvitationsRepository,
     private readonly boardMembersService: BoardMembersService,
     private readonly boardsService: BoardsService,
+    private readonly boardAccessService: BoardAccessService,
     private readonly usersService: UsersService,
     private readonly configService: ConfigService,
     @Inject(EMAIL_PROVIDER)
@@ -50,9 +55,10 @@ export class InvitationsService {
     boardId: number,
     dto: CreateInvitationDto,
   ): Promise<InvitationResponseDto> {
-    const [board, inviter] = await Promise.all([
+    const [board, inviter, actorRole] = await Promise.all([
       this.boardsService.findById(boardId),
       this.usersService.findByIdForAuth(user.userId),
+      this.boardAccessService.findMemberRole(boardId, user.userId),
     ]);
 
     if (!board) {
@@ -68,6 +74,9 @@ export class InvitationsService {
         HttpStatus.NOT_FOUND,
       );
     }
+
+    // PM không được mời ai làm ADMIN (chặn leo thang quyền).
+    ensureCanManageBoardRole(actorRole, [dto.role]);
 
     const email = normalizeEmail(dto.email);
     await this.ensureEmailIsNotActiveMember(boardId, email);
@@ -172,9 +181,10 @@ export class InvitationsService {
     boardId: number,
     invitationId: number,
   ): Promise<InvitationResponseDto> {
-    const [board, inviter] = await Promise.all([
+    const [board, inviter, actorRole] = await Promise.all([
       this.boardsService.findById(boardId),
       this.usersService.findByIdForAuth(user.userId),
+      this.boardAccessService.findMemberRole(boardId, user.userId),
     ]);
 
     if (!board) {
@@ -201,6 +211,9 @@ export class InvitationsService {
         HttpStatus.NOT_FOUND,
       );
     }
+
+    // Gửi lại lời mời role ADMIN cũng chỉ ADMIN được làm.
+    ensureCanManageBoardRole(actorRole, [invitation.role]);
 
     const invitee = await this.usersService.findByEmail(invitation.email);
     const token = generateRandomToken();

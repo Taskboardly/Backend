@@ -11,6 +11,19 @@ const timeZone: Joi.CustomValidator<string> = (value, helpers) => {
   }
 };
 
+/**
+ * Production: secret JWT phải ≥ 32 ký tự và không phải placeholder `change-me`
+ * của .env.example (prod không được boot với secret mẫu). Dev/test giữ min(16)
+ * để .env local vẫn chạy.
+ */
+const productionJwtSecret = Joi.string()
+  .min(32)
+  .pattern(/change-me/i, { invert: true, name: 'placeholder' })
+  .messages({
+    'string.pattern.invert.name':
+      '{{#label}} must not contain the "change-me" placeholder',
+  });
+
 export const validationSchema = Joi.object({
   NODE_ENV: Joi.string()
     .valid(AppEnv.Development, AppEnv.Production, AppEnv.Test)
@@ -49,8 +62,20 @@ export const validationSchema = Joi.object({
   POSTGRES_PASSWORD: Joi.string().allow('').default('postgres'),
   POSTGRES_DB: Joi.string().default('be_02'),
   POSTGRES_SCHEMA: Joi.string().default('public'),
-  JWT_ACCESS_SECRET: Joi.string().min(16).required(),
-  JWT_REFRESH_SECRET: Joi.string().min(16).required(),
+  JWT_ACCESS_SECRET: Joi.string()
+    .min(16)
+    .required()
+    .when('NODE_ENV', { is: AppEnv.Production, then: productionJwtSecret }),
+  // Prod: refresh secret phải khác access secret.
+  JWT_REFRESH_SECRET: Joi.string()
+    .min(16)
+    .required()
+    .when('NODE_ENV', {
+      is: AppEnv.Production,
+      then: productionJwtSecret.invalid(Joi.ref('JWT_ACCESS_SECRET')).messages({
+        'any.invalid': '{{#label}} must differ from JWT_ACCESS_SECRET',
+      }),
+    }),
   JWT_ACCESS_EXPIRES_IN: Joi.string().default('15m'),
   JWT_REFRESH_EXPIRES_IN: Joi.string().default('7d'),
   // Để trống được: app vẫn boot, POST /auth/google báo GOOGLE_AUTH_NOT_CONFIGURED.

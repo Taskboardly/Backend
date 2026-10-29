@@ -37,10 +37,14 @@ describe('Notification preferences (e2e)', () => {
 
   const loginAgent = async (email: string): Promise<Agent> => {
     const agent = request.agent(app.getHttpServer());
-    await agent
+    const res = await agent
       .post(`${API}/auth/login`)
       .send({ email, password: PASSWORD })
       .expect(200);
+    // BE chỉ nhận Bearer (không còn cookie accessToken): gắn mặc định cho agent.
+    const accessToken = (res.body as { item: { accessToken: string } }).item
+      .accessToken;
+    agent.set('Authorization', `Bearer ${accessToken}`);
     return agent;
   };
 

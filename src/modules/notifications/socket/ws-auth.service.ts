@@ -1,7 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
-import { parse as parseCookie } from 'cookie';
 import type { Socket } from 'socket.io';
 import { JwtPayload } from '@/types/jwt-payload.type';
 import { UsersService } from '@modules/users/users.service';
@@ -42,16 +41,13 @@ export class WsAuthService {
     private readonly usersService: UsersService,
   ) {}
 
-  /** Thứ tự README 4.6: cookie accessToken → handshake.auth.token → Authorization: Bearer. */
+  /**
+   * Thứ tự: handshake.auth.token → Authorization: Bearer. Cố ý KHÔNG đọc
+   * cookie: trình duyệt tự gửi cookie khi một trang khác mở WebSocket tới
+   * đây (cross-site WebSocket hijacking), còn auth.token thì chỉ code của FE
+   * mới gắn được.
+   */
   extractToken(handshake: Handshake): string | null {
-    const cookieHeader = handshake.headers.cookie;
-    if (cookieHeader) {
-      const accessToken = parseCookie(cookieHeader).accessToken;
-      if (accessToken) {
-        return accessToken;
-      }
-    }
-
     const auth = handshake.auth as Record<string, unknown> | undefined;
     if (typeof auth?.token === 'string' && auth.token.length > 0) {
       return auth.token;

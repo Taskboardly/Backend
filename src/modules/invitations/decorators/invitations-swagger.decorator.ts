@@ -2,7 +2,6 @@ import { applyDecorators } from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiBadRequestResponse,
-  ApiCookieAuth,
   ApiConflictResponse,
   ApiForbiddenResponse,
   ApiGoneResponse,
@@ -25,7 +24,6 @@ import { BoardInvitationStatus } from '@prisma/client';
 import { InvitationResponseDto } from '../dto/invitation-response.dto';
 
 const authDocs = [
-  ApiCookieAuth('accessToken'),
   ApiBearerAuth('bearer'),
   ApiUnauthorizedResponse({
     description: 'Missing or invalid access token.',
@@ -64,7 +62,8 @@ export function ApiCreateInvitationDocs() {
       type: ApiErrorResponseDto,
     }),
     ApiForbiddenResponse({
-      description: 'Current user is not ADMIN or PM on this board.',
+      description:
+        'Current user is not ADMIN or PM on this board, or is a PM inviting as ADMIN.',
       type: ApiErrorResponseDto,
     }),
     ApiNotFoundResponse({
@@ -195,7 +194,8 @@ export function ApiResendInvitationDocs() {
       type: ApiErrorResponseDto,
     }),
     ApiForbiddenResponse({
-      description: 'Current user is not ADMIN or PM on this board.',
+      description:
+        'Current user is not ADMIN or PM on this board, or is a PM resending an ADMIN invitation.',
       type: ApiErrorResponseDto,
     }),
     ApiNotFoundResponse({
