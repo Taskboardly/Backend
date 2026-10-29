@@ -174,7 +174,15 @@ export class AuthController {
       typeof request.cookies?.refreshToken === 'string'
         ? request.cookies.refreshToken
         : undefined;
-    const result = await this.authService.refreshToken(refreshToken);
+    const result = await this.authService
+      .refreshToken(refreshToken)
+      .catch((error: unknown) => {
+        // Cookie không còn dùng được (hết hạn / đã revoke / DB reset): xoá luôn
+        // để FE và proxy không coi là "đang đăng nhập" nữa, tránh lặp
+        // /login ↔ /dashboard với cookie chết.
+        this.clearAuthCookies(response);
+        throw error;
+      });
 
     this.setAuthCookies(response, result);
 
