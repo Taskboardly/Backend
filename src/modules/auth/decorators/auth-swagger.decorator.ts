@@ -211,9 +211,8 @@ export function ApiCurrentUserDocs() {
     ApiOperation({
       summary: 'Get current user',
       description:
-        'Return the current authenticated user from access-token cookie or bearer token.',
+        'Return the current authenticated user from the bearer access token.',
     }),
-    ApiCookieAuth('accessToken'),
     ApiBearerAuth('bearer'),
     ApiItemResponse(AuthUserResponseDto, {
       description: 'Current user.',

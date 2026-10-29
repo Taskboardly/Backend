@@ -30,16 +30,24 @@ describe('WsAuthService', () => {
   });
 
   describe('extractToken', () => {
-    it('should prefer the accessToken cookie over auth.token', () => {
+    it('should ignore the accessToken cookie and use auth.token', () => {
       const handshake = makeHandshake({
         headers: { cookie: 'io=abc; accessToken=from-cookie; refreshToken=r' },
         auth: { token: 'from-auth' },
       });
 
-      expect(service.extractToken(handshake)).toBe('from-cookie');
+      expect(service.extractToken(handshake)).toBe('from-auth');
     });
 
-    it('should fall back to auth.token when the cookie header has no accessToken', () => {
+    it('should never authenticate from the accessToken cookie alone (CSWSH)', () => {
+      const handshake = makeHandshake({
+        headers: { cookie: 'io=abc; accessToken=from-cookie' },
+      });
+
+      expect(service.extractToken(handshake)).toBeNull();
+    });
+
+    it('should use auth.token when the cookie header has no accessToken', () => {
       const handshake = makeHandshake({
         headers: { cookie: 'io=abc; refreshToken=r' },
         auth: { token: 'from-auth' },

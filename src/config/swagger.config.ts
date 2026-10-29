@@ -18,16 +18,6 @@ export const setupSwagger = (
     .setDescription('API contract for the Backlog BE/FE integration.')
     .setVersion('1.0')
     .addCookieAuth(
-      'accessToken',
-      {
-        type: 'apiKey',
-        in: 'cookie',
-        name: 'accessToken',
-        description: 'JWT access token cookie',
-      },
-      'accessToken',
-    )
-    .addCookieAuth(
       'refreshToken',
       {
         type: 'apiKey',

@@ -43,9 +43,11 @@ describe('Notifications REST (e2e)', () => {
       .post(`${API}/auth/login`)
       .send({ email, password: PASSWORD })
       .expect(200)
-      .expect('set-cookie', /accessToken=/);
+      .expect('set-cookie', /refreshToken=/);
     const accessToken = (res.body as { item: { accessToken: string } }).item
       .accessToken;
+    // BE chỉ nhận Bearer (không còn cookie accessToken): gắn mặc định cho agent.
+    agent.set('Authorization', `Bearer ${accessToken}`);
     return { agent, accessToken };
   };
 

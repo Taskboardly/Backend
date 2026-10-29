@@ -2,7 +2,6 @@ import { applyDecorators } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
-  ApiCookieAuth,
   ApiNoContentResponse,
   ApiOperation,
   ApiResponse,
@@ -15,7 +14,6 @@ import { ApiSingleFileUploadDocs, IMAGE_MIME_TYPES } from '@common/upload';
 import { MeProfileDto } from '../dto/me-profile.dto';
 
 const authDocs = [
-  ApiCookieAuth('accessToken'),
   ApiBearerAuth('bearer'),
   ApiUnauthorizedResponse({
     description: 'Missing or invalid access token.',

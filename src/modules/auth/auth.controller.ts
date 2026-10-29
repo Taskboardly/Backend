@@ -42,6 +42,20 @@ type AuthTokenPair = {
   refreshToken: string;
 };
 
+/**
+ * Refresh token chỉ sống trong cookie httpOnly; body trả về không bao giờ chứa
+ * nó. Access token thì ngược lại: chỉ trả trong body để FE giữ trong bộ nhớ
+ * và gửi qua `Authorization: Bearer`, KHÔNG set cookie — cookie accessToken
+ * (SameSite=None ở prod) từng làm mọi POST đều CSRF được.
+ */
+const omitRefreshToken = <T extends object>(
+  result: T,
+): Omit<T, 'refreshToken'> => {
+  const body = { ...(result as Record<string, unknown>) };
+  delete body.refreshToken;
+  return body as Omit<T, 'refreshToken'>;
+};
+
 const getCookieOptions = () => {
   const isProduction = process.env.NODE_ENV === 'production';
 
@@ -80,7 +94,7 @@ export class AuthController {
 
     this.setAuthCookies(response, result);
 
-    return result;
+    return omitRefreshToken(result);
   }
 
   @ApiGoogleLoginDocs()
@@ -99,7 +113,7 @@ export class AuthController {
       this.setAuthCookies(response, result);
     }
 
-    return result;
+    return omitRefreshToken(result);
   }
 
   @ApiVerifyAccountDocs()
@@ -164,7 +178,7 @@ export class AuthController {
 
     this.setAuthCookies(response, result);
 
-    return result;
+    return omitRefreshToken(result);
   }
 
   @ApiCurrentUserDocs()
@@ -176,8 +190,9 @@ export class AuthController {
   private setAuthCookies(response: Response, tokens: AuthTokenPair) {
     const cookieOptions = getCookieOptions();
 
-    response.cookie('accessToken', tokens.accessToken, cookieOptions);
     response.cookie('refreshToken', tokens.refreshToken, cookieOptions);
+    // Dọn cookie accessToken còn sót từ bản cũ để trình duyệt thôi gửi kèm.
+    response.clearCookie('accessToken', cookieOptions);
   }
 
   private clearAuthCookies(response: Response) {

@@ -105,16 +105,29 @@ describe('Notifications Socket.IO (e2e)', () => {
     await app.close();
   });
 
-  it('should connect with the accessToken cookie', async () => {
+  it('should connect with auth.token in the handshake', async () => {
     const token = await sign(userId, '10m');
 
     const { error } = track(
+      await connect(`${baseUrl}${SOCKET_NAMESPACE}`, {
+        auth: { token },
+      }),
+    );
+
+    expect(error).toBeUndefined();
+  });
+
+  it('should reject a handshake that only carries the accessToken cookie (CSWSH)', async () => {
+    const token = await sign(userId, '10m');
+
+    const { socket, error } = track(
       await connect(`${baseUrl}${SOCKET_NAMESPACE}`, {
         extraHeaders: { cookie: `accessToken=${token}` },
       }),
     );
 
-    expect(error).toBeUndefined();
+    expect(error?.message).toBe(SOCKET_AUTH_ERRORS.UNAUTHORIZED);
+    expect(socket.active).toBe(false);
   });
 
   it('should reject a handshake without any token with UNAUTHORIZED', async () => {
@@ -132,7 +145,7 @@ describe('Notifications Socket.IO (e2e)', () => {
 
     const { error } = track(
       await connect(`${baseUrl}${SOCKET_NAMESPACE}`, {
-        extraHeaders: { cookie: `accessToken=${token}` },
+        auth: { token },
       }),
     );
 
