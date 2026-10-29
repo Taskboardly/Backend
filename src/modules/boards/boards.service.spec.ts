@@ -1,7 +1,9 @@
+import { HttpStatus } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { mock, MockProxy } from 'jest-mock-extended';
 import { BoardMemberRole, BoardType } from '@prisma/client';
 import { BoardMembersService } from '@modules/board-members/board-members.service';
+import { BoardMemberRecord } from '@modules/board-members/repositories/board-members.repository';
 import { NOTIFICATION_EVENTS } from '@modules/notifications/notification-events';
 import { BoardsService } from './boards.service';
 import { BoardAccessService } from './board-access.service';
@@ -27,6 +29,17 @@ describe('BoardsService', () => {
     title: 'Copy of Board',
     boardCode: 'COPY',
   };
+  const makeMember = (
+    over: Partial<BoardMemberRecord> = {},
+  ): BoardMemberRecord => ({
+    id: 3,
+    boardId: 1,
+    userId: 8,
+    role: BoardMemberRole.MEMBER,
+    createdAt: new Date('2026-01-01T00:00:00Z'),
+    updatedAt: new Date('2026-01-01T00:00:00Z'),
+    ...over,
+  });
 
   beforeEach(() => {
     boardsRepository = mock<BoardsRepository>();
@@ -34,6 +47,8 @@ describe('BoardsService', () => {
     boardMembersService = mock<BoardMembersService>();
     eventEmitter = mock<EventEmitter2>();
     eventEmitter.emit.mockReturnValue(true);
+    // Actor mặc định là ADMIN; test leo thang quyền tự override thành PM.
+    boardAccessService.findMemberRole.mockResolvedValue(BoardMemberRole.ADMIN);
     service = new BoardsService(
       boardsRepository,
       boardAccessService,
@@ -199,17 +214,6 @@ describe('BoardsService', () => {
   });
 
   describe('updateMemberRole', () => {
-    const makeMember = (over: Record<string, unknown> = {}) =>
-      ({
-        id: 3,
-        boardId: 1,
-        userId: 8,
-        role: BoardMemberRole.MEMBER,
-        createdAt: new Date('2026-01-01T00:00:00Z'),
-        updatedAt: new Date('2026-01-01T00:00:00Z'),
-        ...over,
-      }) as any;
-
     it('should emit member.role-changed after the repository update when the role really changes', async () => {
       boardMembersService.getActiveMember.mockResolvedValue(makeMember());
       boardsRepository.updateMemberRole.mockResolvedValue({
@@ -254,22 +258,16 @@ describe('BoardsService', () => {
       expect(eventEmitter.emit).not.toHaveBeenCalled();
     });
 
-    it('should still emit when the actor changes their own role', async () => {
-      boardMembersService.getActiveMember.mockResolvedValue(
-        makeMember({ userId: 7, role: BoardMemberRole.ADMIN }),
-      );
-      boardsRepository.countActiveAdmins.mockResolvedValue(2);
-      boardsRepository.updateMemberRole.mockResolvedValue({
-        userId: 7,
-        role: BoardMemberRole.PM,
+    it('should reject the actor changing their own role and not emit', async () => {
+      await expect(
+        service.updateMemberRole(user, 1, 7, { role: BoardMemberRole.PM }),
+      ).rejects.toMatchObject({
+        status: HttpStatus.FORBIDDEN,
+        response: { errorCode: 'BOARD_ROLE_CHANGE_FORBIDDEN' },
       });
-
-      await service.updateMemberRole(user, 1, 7, { role: BoardMemberRole.PM });
-
-      expect(eventEmitter.emit).toHaveBeenCalledWith(
-        NOTIFICATION_EVENTS.MEMBER_ROLE_CHANGED,
-        expect.objectContaining({ targetUserId: 7, actorUserId: 7 }),
-      );
+      expect(boardMembersService.getActiveMember).not.toHaveBeenCalled();
+      expect(boardsRepository.updateMemberRole).not.toHaveBeenCalled();
+      expect(eventEmitter.emit).not.toHaveBeenCalled();
     });
 
     it('should not emit when demoting the last admin', async () => {
@@ -308,6 +306,153 @@ describe('BoardsService', () => {
       await service.removeMember(user, 1, 8);
 
       expect(eventEmitter.emit).not.toHaveBeenCalled();
+    });
+  });
+
+  /**
+   * Chống leo thang quyền: PM không được cấp/đụng vào role ADMIN, không ai tự
+   * đổi role/xoá chính mình qua endpoint quản lý thành viên.
+   */
+  describe('member role escalation guard', () => {
+    const forbidden = {
+      status: HttpStatus.FORBIDDEN,
+      response: { errorCode: 'BOARD_ROLE_CHANGE_FORBIDDEN' },
+    };
+
+    beforeEach(() => {
+      boardsRepository.countActiveAdmins.mockResolvedValue(2);
+      boardsRepository.softDeleteMember.mockResolvedValue(undefined);
+    });
+
+    it('should reject a PM promoting themselves to ADMIN', async () => {
+      boardAccessService.findMemberRole.mockResolvedValue(BoardMemberRole.PM);
+
+      await expect(
+        service.updateMemberRole(user, 1, 7, { role: BoardMemberRole.ADMIN }),
+      ).rejects.toMatchObject(forbidden);
+      expect(boardsRepository.updateMemberRole).not.toHaveBeenCalled();
+      expect(eventEmitter.emit).not.toHaveBeenCalled();
+    });
+
+    it('should reject a PM assigning the ADMIN role to a MEMBER', async () => {
+      boardAccessService.findMemberRole.mockResolvedValue(BoardMemberRole.PM);
+      boardMembersService.getActiveMember.mockResolvedValue(makeMember());
+
+      await expect(
+        service.updateMemberRole(user, 1, 8, { role: BoardMemberRole.ADMIN }),
+      ).rejects.toMatchObject(forbidden);
+      expect(boardAccessService.findMemberRole).toHaveBeenCalledWith(1, 7);
+      expect(boardsRepository.updateMemberRole).not.toHaveBeenCalled();
+      expect(eventEmitter.emit).not.toHaveBeenCalled();
+    });
+
+    it('should reject a PM changing the role of an ADMIN', async () => {
+      boardAccessService.findMemberRole.mockResolvedValue(BoardMemberRole.PM);
+      boardMembersService.getActiveMember.mockResolvedValue(
+        makeMember({ role: BoardMemberRole.ADMIN }),
+      );
+
+      await expect(
+        service.updateMemberRole(user, 1, 8, { role: BoardMemberRole.MEMBER }),
+      ).rejects.toMatchObject(forbidden);
+      expect(boardsRepository.countActiveAdmins).not.toHaveBeenCalled();
+      expect(boardsRepository.updateMemberRole).not.toHaveBeenCalled();
+    });
+
+    it('should reject a PM removing an ADMIN', async () => {
+      boardAccessService.findMemberRole.mockResolvedValue(BoardMemberRole.PM);
+      boardMembersService.getActiveMember.mockResolvedValue(
+        makeMember({ role: BoardMemberRole.ADMIN }),
+      );
+
+      await expect(service.removeMember(user, 1, 8)).rejects.toMatchObject(
+        forbidden,
+      );
+      expect(boardsRepository.softDeleteMember).not.toHaveBeenCalled();
+    });
+
+    it('should reject the actor removing themselves', async () => {
+      await expect(service.removeMember(user, 1, 7)).rejects.toMatchObject(
+        forbidden,
+      );
+      expect(boardMembersService.getActiveMember).not.toHaveBeenCalled();
+      expect(boardsRepository.softDeleteMember).not.toHaveBeenCalled();
+    });
+
+    it('should allow a PM to demote another PM to MEMBER', async () => {
+      boardAccessService.findMemberRole.mockResolvedValue(BoardMemberRole.PM);
+      boardMembersService.getActiveMember.mockResolvedValue(
+        makeMember({ role: BoardMemberRole.PM }),
+      );
+      boardsRepository.updateMemberRole.mockResolvedValue({
+        userId: 8,
+        role: BoardMemberRole.MEMBER,
+      });
+
+      const result = await service.updateMemberRole(user, 1, 8, {
+        role: BoardMemberRole.MEMBER,
+      });
+
+      expect(result).toEqual({ userId: 8, role: BoardMemberRole.MEMBER });
+      expect(boardsRepository.updateMemberRole).toHaveBeenCalledWith(
+        3,
+        BoardMemberRole.MEMBER,
+      );
+    });
+
+    it('should allow a PM to remove a MEMBER', async () => {
+      boardAccessService.findMemberRole.mockResolvedValue(BoardMemberRole.PM);
+      boardMembersService.getActiveMember.mockResolvedValue(makeMember());
+
+      await service.removeMember(user, 1, 8);
+
+      expect(boardsRepository.softDeleteMember).toHaveBeenCalledWith(3);
+    });
+
+    it('should allow an ADMIN to promote a MEMBER to ADMIN', async () => {
+      boardMembersService.getActiveMember.mockResolvedValue(makeMember());
+      boardsRepository.updateMemberRole.mockResolvedValue({
+        userId: 8,
+        role: BoardMemberRole.ADMIN,
+      });
+
+      const result = await service.updateMemberRole(user, 1, 8, {
+        role: BoardMemberRole.ADMIN,
+      });
+
+      expect(result).toEqual({ userId: 8, role: BoardMemberRole.ADMIN });
+      expect(boardsRepository.updateMemberRole).toHaveBeenCalledWith(
+        3,
+        BoardMemberRole.ADMIN,
+      );
+      expect(eventEmitter.emit).toHaveBeenCalledWith(
+        NOTIFICATION_EVENTS.MEMBER_ROLE_CHANGED,
+        expect.objectContaining({ newRole: BoardMemberRole.ADMIN }),
+      );
+    });
+
+    it('should allow an ADMIN to remove another ADMIN when one more remains', async () => {
+      boardMembersService.getActiveMember.mockResolvedValue(
+        makeMember({ role: BoardMemberRole.ADMIN }),
+      );
+
+      await service.removeMember(user, 1, 8);
+
+      expect(boardsRepository.countActiveAdmins).toHaveBeenCalledWith(1);
+      expect(boardsRepository.softDeleteMember).toHaveBeenCalledWith(3);
+    });
+
+    it('should reject with INSUFFICIENT_BOARD_PERMISSION when the actor is no longer a member', async () => {
+      boardAccessService.findMemberRole.mockResolvedValue(null);
+      boardMembersService.getActiveMember.mockResolvedValue(makeMember());
+
+      await expect(
+        service.updateMemberRole(user, 1, 8, { role: BoardMemberRole.PM }),
+      ).rejects.toMatchObject({
+        status: HttpStatus.FORBIDDEN,
+        response: { errorCode: 'INSUFFICIENT_BOARD_PERMISSION' },
+      });
+      expect(boardsRepository.updateMemberRole).not.toHaveBeenCalled();
     });
   });
 });

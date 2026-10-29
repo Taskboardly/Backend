@@ -3,7 +3,6 @@ import {
   ApiBadRequestResponse,
   ApiBearerAuth,
   ApiConflictResponse,
-  ApiCookieAuth,
   ApiForbiddenResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
@@ -26,7 +25,6 @@ import {
 } from '../dto/board-response.dto';
 
 const authDocs = [
-  ApiCookieAuth('accessToken'),
   ApiBearerAuth('bearer'),
   ApiUnauthorizedResponse({
     description: 'Missing or invalid access token.',
@@ -203,7 +201,8 @@ export function ApiUpdateMemberRoleDocs() {
       description: 'Member role updated.',
     }),
     ApiForbiddenResponse({
-      description: 'Current user is not ADMIN or PM on this board.',
+      description:
+        'Current user is not ADMIN or PM on this board, is changing their own role, or is a PM assigning/changing the ADMIN role.',
       type: ApiErrorResponseDto,
     }),
     ApiNotFoundResponse({
@@ -229,7 +228,8 @@ export function ApiRemoveMemberDocs() {
     ...authDocs,
     ApiOkResponse({ description: 'Member removed.' }),
     ApiForbiddenResponse({
-      description: 'Current user is not ADMIN or PM on this board.',
+      description:
+        'Current user is not ADMIN or PM on this board, is removing themselves, or is a PM removing an ADMIN.',
       type: ApiErrorResponseDto,
     }),
     ApiNotFoundResponse({

@@ -7,6 +7,7 @@ import { BusinessException } from '@common/exceptions/business.exception';
 import { ErrorCode } from '@common/exceptions/error-code';
 import { EmailProvider } from '@/providers/brevo.provider';
 import { BoardMembersService } from '@modules/board-members/board-members.service';
+import { BoardAccessService } from '@modules/boards/board-access.service';
 import { BoardsService } from '@modules/boards/boards.service';
 import { NOTIFICATION_EVENTS } from '@modules/notifications/notification-events';
 import { UsersService } from '@modules/users/users.service';
@@ -21,6 +22,7 @@ describe('InvitationsService', () => {
   let invitationsRepository: MockProxy<InvitationsRepository>;
   let boardMembersService: MockProxy<BoardMembersService>;
   let boardsService: MockProxy<BoardsService>;
+  let boardAccessService: MockProxy<BoardAccessService>;
   let usersService: MockProxy<UsersService>;
   let configService: MockProxy<ConfigService>;
   let emailProvider: MockProxy<EmailProvider>;
@@ -37,6 +39,7 @@ describe('InvitationsService', () => {
     invitationsRepository = mock<InvitationsRepository>();
     boardMembersService = mock<BoardMembersService>();
     boardsService = mock<BoardsService>();
+    boardAccessService = mock<BoardAccessService>();
     usersService = mock<UsersService>();
     configService = mock<ConfigService>();
     emailProvider = mock<EmailProvider>();
@@ -47,6 +50,7 @@ describe('InvitationsService', () => {
       invitationsRepository,
       boardMembersService,
       boardsService,
+      boardAccessService,
       usersService,
       configService,
       emailProvider,
@@ -54,6 +58,8 @@ describe('InvitationsService', () => {
     );
 
     configService.getOrThrow.mockReturnValue('https://frontend.example.com');
+    // Actor mặc định là ADMIN; test leo thang quyền tự override thành PM.
+    boardAccessService.findMemberRole.mockResolvedValue(BoardMemberRole.ADMIN);
   });
 
   describe('createForBoard', () => {
@@ -264,6 +270,54 @@ describe('InvitationsService', () => {
         createdAt: record.createdAt,
         updatedAt: record.updatedAt,
       });
+    });
+
+    it('should reject a PM inviting as ADMIN', async () => {
+      boardAccessService.findMemberRole.mockResolvedValue(BoardMemberRole.PM);
+
+      await expect(
+        service.createForBoard(user, 1, {
+          ...dto,
+          role: BoardMemberRole.ADMIN,
+        }),
+      ).rejects.toMatchObject({
+        status: HttpStatus.FORBIDDEN,
+        response: { errorCode: ErrorCode.BOARD_ROLE_CHANGE_FORBIDDEN },
+      });
+      expect(boardAccessService.findMemberRole).toHaveBeenCalledWith(1, 1);
+      expect(invitationsRepository.create).not.toHaveBeenCalled();
+      expect(emailProvider.sendEmail).not.toHaveBeenCalled();
+    });
+
+    it('should allow a PM inviting as MEMBER', async () => {
+      boardAccessService.findMemberRole.mockResolvedValue(BoardMemberRole.PM);
+
+      await service.createForBoard(user, 1, dto);
+
+      expect(invitationsRepository.create).toHaveBeenCalledWith(
+        expect.objectContaining({ role: BoardMemberRole.MEMBER }),
+      );
+    });
+
+    it('should allow an ADMIN inviting as ADMIN', async () => {
+      await service.createForBoard(user, 1, {
+        ...dto,
+        role: BoardMemberRole.ADMIN,
+      });
+
+      expect(invitationsRepository.create).toHaveBeenCalledWith(
+        expect.objectContaining({ role: BoardMemberRole.ADMIN }),
+      );
+    });
+
+    it('should throw INSUFFICIENT_BOARD_PERMISSION when the inviter is not a board member', async () => {
+      boardAccessService.findMemberRole.mockResolvedValue(null);
+
+      await expect(service.createForBoard(user, 1, dto)).rejects.toMatchObject({
+        status: HttpStatus.FORBIDDEN,
+        response: { errorCode: ErrorCode.INSUFFICIENT_BOARD_PERMISSION },
+      });
+      expect(invitationsRepository.create).not.toHaveBeenCalled();
     });
   });
 
@@ -488,6 +542,41 @@ describe('InvitationsService', () => {
       const html = emailProvider.sendEmail.mock.calls[0][2];
       expect(html).toContain('/invitations/');
       expect(html).not.toContain('/register?invitationToken=');
+    });
+
+    it('should reject a PM resending an ADMIN invitation', async () => {
+      boardAccessService.findMemberRole.mockResolvedValue(BoardMemberRole.PM);
+      invitationsRepository.findByIdForBoard.mockResolvedValue(
+        makeInvitationRecord({ id: 5, role: BoardMemberRole.ADMIN }),
+      );
+
+      await expect(service.resend(user, 1, 5)).rejects.toMatchObject({
+        status: HttpStatus.FORBIDDEN,
+        response: { errorCode: ErrorCode.BOARD_ROLE_CHANGE_FORBIDDEN },
+      });
+      expect(invitationsRepository.resend).not.toHaveBeenCalled();
+      expect(emailProvider.sendEmail).not.toHaveBeenCalled();
+    });
+
+    it('should allow a PM to resend a MEMBER invitation', async () => {
+      boardAccessService.findMemberRole.mockResolvedValue(BoardMemberRole.PM);
+
+      await service.resend(user, 1, 5);
+
+      expect(invitationsRepository.resend).toHaveBeenCalledWith(
+        5,
+        expect.any(Object),
+      );
+    });
+
+    it('should allow an ADMIN to resend an ADMIN invitation', async () => {
+      invitationsRepository.findByIdForBoard.mockResolvedValue(
+        makeInvitationRecord({ id: 5, role: BoardMemberRole.ADMIN }),
+      );
+
+      await service.resend(user, 1, 5);
+
+      expect(invitationsRepository.resend).toHaveBeenCalled();
     });
   });
 

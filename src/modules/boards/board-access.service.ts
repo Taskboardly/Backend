@@ -20,6 +20,35 @@ export const BOARD_CONTRIBUTOR_ROLES: BoardMemberRole[] = [
   BoardMemberRole.MEMBER,
 ];
 
+/**
+ * Chặn leo thang quyền khi đổi role/xoá thành viên hay cấp role qua lời mời.
+ * Guard chỉ bảo đảm actor là ADMIN/PM; ở đây thêm: chỉ ADMIN mới được cấp role
+ * ADMIN hoặc đụng vào thành viên/lời mời đang là ADMIN. `roles` gồm role hiện
+ * tại của target (nếu có) và role sắp gán (nếu có). Hàm thuần để service nào
+ * cũng gọi được sau khi đã lấy role của actor qua `findMemberRole`.
+ */
+export function ensureCanManageBoardRole(
+  actorRole: BoardMemberRole | null,
+  roles: BoardMemberRole[],
+): void {
+  if (!actorRole || !BOARD_MANAGER_ROLES.includes(actorRole)) {
+    throw new BusinessException(
+      ErrorCode.INSUFFICIENT_BOARD_PERMISSION,
+      HttpStatus.FORBIDDEN,
+    );
+  }
+
+  if (
+    actorRole !== BoardMemberRole.ADMIN &&
+    roles.includes(BoardMemberRole.ADMIN)
+  ) {
+    throw new BusinessException(
+      ErrorCode.BOARD_ROLE_CHANGE_FORBIDDEN,
+      HttpStatus.FORBIDDEN,
+    );
+  }
+}
+
 @Injectable()
 export class BoardAccessService {
   constructor(private readonly prisma: PrismaService) {}
@@ -70,5 +99,18 @@ export class BoardAccessService {
     }
 
     return member;
+  }
+
+  /** Role hiện tại của user trên board; null nếu không (còn) là thành viên. */
+  async findMemberRole(
+    boardId: number,
+    userId: number,
+  ): Promise<BoardMemberRole | null> {
+    const member = await this.prisma.boardMember.findFirst({
+      where: { boardId, userId, deletedAt: null },
+      select: { role: true },
+    });
+
+    return member?.role ?? null;
   }
 }

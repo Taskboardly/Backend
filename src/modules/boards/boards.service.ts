@@ -7,7 +7,10 @@ import {
   emitNotificationEvent,
 } from '@modules/notifications/notification-events';
 import { JwtPayload } from '@/types/jwt-payload.type';
-import { BoardAccessService } from './board-access.service';
+import {
+  BoardAccessService,
+  ensureCanManageBoardRole,
+} from './board-access.service';
 import {
   CreateBoardDto,
   CreateSampleBoardDto,
@@ -302,7 +305,13 @@ export class BoardsService {
     targetUserId: number,
     dto: UpdateMemberRoleDto,
   ): Promise<BoardMemberResponseDto> {
-    const member = await this.ensureBoardMember(boardId, targetUserId);
+    this.ensureNotSelf(user, targetUserId);
+    const [actorRole, member] = await Promise.all([
+      this.boardAccessService.findMemberRole(boardId, user.userId),
+      this.ensureBoardMember(boardId, targetUserId),
+    ]);
+    // PM không được cấp role ADMIN hay đổi role của một ADMIN.
+    ensureCanManageBoardRole(actorRole, [member.role, dto.role]);
 
     if (member.role === dto.role) {
       return { userId: targetUserId, role: member.role };
@@ -320,7 +329,8 @@ export class BoardsService {
       dto.role,
     );
 
-    // Actor tự đổi role mình vẫn emit; việc loại actor thuộc listener (README 4.3 rule 1).
+    // Actor không tự đổi được role mình (ensureNotSelf) nên target luôn khác actor;
+    // listener vẫn tự loại actor (README 4.3 rule 1).
     emitNotificationEvent(
       this.eventEmitter,
       NOTIFICATION_EVENTS.MEMBER_ROLE_CHANGED,
@@ -341,13 +351,32 @@ export class BoardsService {
     boardId: number,
     targetUserId: number,
   ): Promise<void> {
-    const member = await this.ensureBoardMember(boardId, targetUserId);
+    this.ensureNotSelf(user, targetUserId);
+    const [actorRole, member] = await Promise.all([
+      this.boardAccessService.findMemberRole(boardId, user.userId),
+      this.ensureBoardMember(boardId, targetUserId),
+    ]);
+    // PM không được xoá một ADMIN.
+    ensureCanManageBoardRole(actorRole, [member.role]);
 
     if (member.role === BoardMemberRole.ADMIN) {
       await this.ensureNotLastAdmin(boardId);
     }
 
     await this.boardsRepository.softDeleteMember(member.id);
+  }
+
+  /**
+   * Không tự đổi role/xoá chính mình qua endpoint quản lý thành viên: chặn PM
+   * tự nâng mình lên ADMIN rồi hạ admin gốc.
+   */
+  private ensureNotSelf(user: JwtPayload, targetUserId: number): void {
+    if (user.userId === targetUserId) {
+      throw new BusinessException(
+        ErrorCode.BOARD_ROLE_CHANGE_FORBIDDEN,
+        HttpStatus.FORBIDDEN,
+      );
+    }
   }
 
   private async ensureBoardMember(boardId: number, targetUserId: number) {
