@@ -23,7 +23,9 @@ describe('JwtAuthGuard', () => {
     it('should return true without delegating to passport for @Public routes', () => {
       reflector.getAllAndOverride.mockReturnValue(true);
       const parentCanActivate = jest.spyOn(
-        Object.getPrototypeOf(JwtAuthGuard.prototype) as { canActivate: unknown },
+        Object.getPrototypeOf(JwtAuthGuard.prototype) as {
+          canActivate: unknown;
+        },
         'canActivate' as never,
       );
 

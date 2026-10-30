@@ -58,9 +58,7 @@ describe('url.util', () => {
   describe('getVerificationUrl', () => {
     it('should build a verification URL with encoded email and token', () => {
       const config = makeConfigService('https://app.example.com');
-      expect(
-        getVerificationUrl(config, 'user+1@example.com', 'tok 1'),
-      ).toBe(
+      expect(getVerificationUrl(config, 'user+1@example.com', 'tok 1')).toBe(
         'https://app.example.com/account/verification?email=user%2B1%40example.com&token=tok%201',
       );
     });

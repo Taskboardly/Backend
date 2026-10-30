@@ -27,7 +27,7 @@ export class ColumnsService {
   async findAll(
     user: JwtPayload,
     boardId: number,
-    query: ListColumnsQueryDto,
+    _query: ListColumnsQueryDto,
   ): Promise<ColumnResponseDto[]> {
     const columns = await this.columnsRepository.findByBoardId(boardId);
     return columns.map((column) => this.toColumnResponse(column));
@@ -83,7 +83,10 @@ export class ColumnsService {
     };
   }
 
-  private async ensureColumnBelongsToBoard(boardId: number, columnId: number): Promise<ColumnRecord> {
+  private async ensureColumnBelongsToBoard(
+    boardId: number,
+    columnId: number,
+  ): Promise<ColumnRecord> {
     const column = await this.columnsRepository.findActiveById(columnId);
 
     if (!column || column.boardId !== boardId) {
