@@ -37,10 +37,7 @@ describe('IssueTypesService', () => {
 
       const result = await service.findAll(user, 10, query);
 
-      expect(issueTypesRepository.findByBoard).toHaveBeenCalledWith(
-        10,
-        query,
-      );
+      expect(issueTypesRepository.findByBoard).toHaveBeenCalledWith(10, query);
       expect(result).toEqual({
         items: [
           {

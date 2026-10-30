@@ -152,18 +152,17 @@ describe('VersionsService', () => {
 
       const result = await service.findOne(user, boardId, 5);
 
-      expect(
-        versionsRepository.findActiveByBoardAndId,
-      ).toHaveBeenCalledWith(boardId, 5);
+      expect(versionsRepository.findActiveByBoardAndId).toHaveBeenCalledWith(
+        boardId,
+        5,
+      );
       expect(result.id).toBe(5);
     });
 
     it('should throw VERSION_NOT_FOUND 404 when the version does not exist', async () => {
       versionsRepository.findActiveByBoardAndId.mockResolvedValue(null);
 
-      await expect(
-        service.findOne(user, boardId, 999),
-      ).rejects.toMatchObject({
+      await expect(service.findOne(user, boardId, 999)).rejects.toMatchObject({
         status: HttpStatus.NOT_FOUND,
         response: { errorCode: ErrorCode.VERSION_NOT_FOUND },
       });
@@ -194,7 +193,9 @@ describe('VersionsService', () => {
     it('should throw VERSION_NOT_FOUND 404 when the version is missing', async () => {
       versionsRepository.findActiveByBoardAndId.mockResolvedValue(null);
 
-      await expect(service.update(user, boardId, 999, dto)).rejects.toMatchObject({
+      await expect(
+        service.update(user, boardId, 999, dto),
+      ).rejects.toMatchObject({
         status: HttpStatus.NOT_FOUND,
         response: { errorCode: ErrorCode.VERSION_NOT_FOUND },
       });

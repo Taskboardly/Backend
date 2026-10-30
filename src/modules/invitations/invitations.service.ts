@@ -1,7 +1,7 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import { BoardMemberRole, Prisma } from '@prisma/client';
+import { BoardInvitationStatus, BoardMemberRole, Prisma } from '@prisma/client';
 import { BusinessException } from '@common/exceptions/business.exception';
 import { ErrorCode } from '@common/exceptions/error-code';
 import { generateRandomToken } from '@common/utils/crypto.util';
@@ -32,7 +32,6 @@ import {
   InvitationRecord,
   InvitationsRepository,
 } from './repositories/invitations.repository';
-import { InvitationStatus } from '@common/enums/invitation.enum';
 
 const invitationTtlMs = 7 * 24 * 60 * 60 * 1000;
 
@@ -394,7 +393,7 @@ export class InvitationsService {
   }
 
   private async ensureInvitationStatusValid(invitation: InvitationRecord) {
-    if (invitation.status !== InvitationStatus.PENDING) {
+    if (invitation.status !== BoardInvitationStatus.PENDING) {
       throw new BusinessException(
         ErrorCode.INVITATION_INVALID_OR_EXPIRED,
         HttpStatus.FORBIDDEN,

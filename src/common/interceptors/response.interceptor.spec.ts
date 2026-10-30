@@ -6,9 +6,7 @@ describe('ResponseInterceptor', () => {
   const run = async (data: unknown) => {
     const interceptor = new ResponseInterceptor();
     const next: CallHandler = { handle: () => of(data) };
-    return lastValueFrom(
-      interceptor.intercept({} as ExecutionContext, next),
-    );
+    return lastValueFrom(interceptor.intercept({} as ExecutionContext, next));
   };
 
   describe('intercept', () => {

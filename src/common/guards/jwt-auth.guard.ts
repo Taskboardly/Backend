@@ -24,7 +24,11 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
     return super.canActivate(context);
   }
 
-  override handleRequest(err: any, user: any, info: any) {
+  override handleRequest<TUser>(
+    err: unknown,
+    user: TUser | false,
+    info: { name?: string; message?: string } | undefined,
+  ): TUser {
     if (info?.name === 'TokenExpiredError' || info?.message === 'jwt expired') {
       throw new BusinessException(
         ErrorCode.INVALID_TOKEN,
@@ -33,8 +37,12 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
       );
     }
 
+    if (err instanceof Error) {
+      throw err;
+    }
+
     if (err || !user) {
-      throw err || new BusinessException(
+      throw new BusinessException(
         ErrorCode.INVALID_TOKEN,
         HttpStatus.UNAUTHORIZED,
       );

@@ -1,8 +1,4 @@
-import {
-  ArgumentsHost,
-  BadRequestException,
-  HttpStatus,
-} from '@nestjs/common';
+import { ArgumentsHost, BadRequestException, HttpStatus } from '@nestjs/common';
 import { mock, MockProxy } from 'jest-mock-extended';
 import { BusinessException } from '@common/exceptions/business.exception';
 import { ErrorCode } from '@common/exceptions/error-code';
@@ -15,9 +11,7 @@ describe('HttpExceptionFilter', () => {
   let json: jest.Mock;
   let status: jest.Mock;
 
-  const makeHost = (
-    req: Record<string, unknown>,
-  ): ArgumentsHost => {
+  const makeHost = (req: Record<string, unknown>): ArgumentsHost => {
     const res = { status, json };
     return {
       switchToHttp: () => ({
@@ -43,10 +37,7 @@ describe('HttpExceptionFilter', () => {
 
   describe('catch', () => {
     it('should map a generic HttpException to its status and body', () => {
-      filter.catch(
-        new BadRequestException('Bad input'),
-        makeHost(baseReq()),
-      );
+      filter.catch(new BadRequestException('Bad input'), makeHost(baseReq()));
 
       expect(status).toHaveBeenCalledWith(HttpStatus.BAD_REQUEST);
       const body = json.mock.calls[0][0];
