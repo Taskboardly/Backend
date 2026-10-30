@@ -57,6 +57,13 @@ async function bootstrap() {
     }
   }
 
+  // Sau reverse proxy (Caddy/ALB): tin N hop X-Forwarded-For để req.ip là IP
+  // thật của client — throttler đếm theo req.ip, không bật thì mọi user chung 1 IP.
+  const trustProxyHops = Number(configService.get('TRUST_PROXY_HOPS') ?? 0);
+  if (trustProxyHops > 0) {
+    app.set('trust proxy', trustProxyHops);
+  }
+
   app.setGlobalPrefix(normalizedPrefix);
   app.enableVersioning({
     type: VersioningType.URI,
