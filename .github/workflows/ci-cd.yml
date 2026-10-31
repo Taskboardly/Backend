@@ -36,7 +36,7 @@ jobs:
         run: npm run build
 
   # Build image trên runner → `docker save` qua SSH sang EC2 (không cần registry).
-  # Key CI trên server bị khoá vào deploy/ci-deploy.sh (load | up | rollback).
+  # Key CI trên server bị khoá vào deploy/ci-deploy.sh (load | up | env | rollback); deploy.sh đẩy script + cài key.
   deploy:
     name: Deploy to EC2
     needs: ci
