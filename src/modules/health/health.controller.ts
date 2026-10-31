@@ -1,11 +1,13 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, HttpStatus, Res } from '@nestjs/common';
 import {
   ApiInternalServerErrorResponse,
   ApiOkResponse,
   ApiOperation,
   ApiProperty,
+  ApiServiceUnavailableResponse,
   ApiTags,
 } from '@nestjs/swagger';
+import { Response } from 'express';
 import { Public } from '@common/decorators/public.decorator';
 import { ApiErrorResponseDto } from '@common/dto/response.dto';
 import { HealthService, HealthStatus } from './health.service';
@@ -39,10 +41,17 @@ export class HealthController {
 
   @ApiOperation({
     summary: 'Health check',
-    description: 'Return API health and dependency status for Postgres/Redis.',
+    description:
+      'Return API health and dependency status for Postgres/Redis. ' +
+      'Responds 503 when any dependency is down so load balancers and deploy ' +
+      'health checks (curl -f) treat it as a failure.',
   })
   @ApiOkResponse({
-    description: 'Health check completed.',
+    description: 'All dependencies are up.',
+    type: HealthResponseDto,
+  })
+  @ApiServiceUnavailableResponse({
+    description: 'Postgres or Redis is down; body still carries the status.',
     type: HealthResponseDto,
   })
   @ApiInternalServerErrorResponse({
@@ -51,7 +60,14 @@ export class HealthController {
   })
   @Public()
   @Get()
-  check(): Promise<HealthStatus> {
-    return this.healthService.check();
+  async check(
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<HealthStatus> {
+    const health = await this.healthService.check();
+    // passthrough: chỉ đổi status code, body vẫn đi qua ResponseInterceptor ({ item }).
+    if (health.status !== 'ok') {
+      response.status(HttpStatus.SERVICE_UNAVAILABLE);
+    }
+    return health;
   }
 }
