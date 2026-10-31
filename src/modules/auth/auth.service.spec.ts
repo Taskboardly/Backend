@@ -61,6 +61,9 @@ describe('AuthService', () => {
     jest
       .spyOn(urlUtil, 'getResetPasswordUrl')
       .mockReturnValue('https://fe.example.com/reset?token=abc');
+    jest
+      .spyOn(urlUtil, 'getFrontendUrl')
+      .mockReturnValue('https://fe.example.com');
   });
 
   afterEach(() => {

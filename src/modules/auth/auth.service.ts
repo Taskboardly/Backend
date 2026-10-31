@@ -9,9 +9,11 @@ import {
   generateRandomToken,
 } from '@common/utils/crypto.util';
 import {
+  getFrontendUrl,
   getResetPasswordUrl,
   getVerificationUrl,
 } from '@common/utils/url.util';
+import { ConfigKey } from '@common/enums/config-key.enum';
 import { JwtPayload } from '@/types/jwt-payload.type';
 import { UserEntity } from '@modules/users/entities/user.entity';
 import { UserResponseDto } from '@modules/users/dto/user-response.dto';
@@ -30,6 +32,10 @@ import { ResetPasswordDto } from './dto/reset-password.dto';
 import { GoogleAuthService, GoogleProfile } from './google-auth.service';
 import { RefreshTokenRepository } from './repositories/refresh-token.repository';
 import { TokenService } from './token.service';
+import {
+  renderResetPasswordEmail,
+  renderVerificationEmail,
+} from './templates/auth-email.template';
 
 const RESET_TOKEN_TTL_MS = 60 * 60 * 1000;
 
@@ -424,12 +430,14 @@ export class AuthService {
       existUser.verifyToken,
     );
 
-    const customSubject =
-      'Backlog: Please verify your email before using our services!';
-    const htmlContent = `
-      <h3>Here is your verification link:</h3>
-      <h3>${verificationUrl}</h3>
-    `;
+    const appName = this.getAppName();
+    const customSubject = `${appName}: Please verify your email before using our services!`;
+    const htmlContent = renderVerificationEmail({
+      appName,
+      email: existUser.email,
+      verificationUrl,
+      frontendUrl: getFrontendUrl(this.configService),
+    });
     await this.emailProvider.sendEmail(
       existUser.email,
       customSubject,
@@ -443,13 +451,23 @@ export class AuthService {
   ): Promise<void> {
     const resetUrl = getResetPasswordUrl(this.configService, email, token);
 
-    const customSubject = 'Backlog: Reset your password';
-    const htmlContent = `
-      <h3>Reset your password</h3>
-      <p>Click the link below to set a new password. This link expires in 1 hour.</p>
-      <h3>${resetUrl}</h3>
-    `;
+    const appName = this.getAppName();
+    const customSubject = `${appName}: Reset your password`;
+    const htmlContent = renderResetPasswordEmail({
+      appName,
+      email,
+      resetUrl,
+      frontendUrl: getFrontendUrl(this.configService),
+      expiresIn: '1 hour',
+    });
     await this.emailProvider.sendEmail(email, customSubject, htmlContent);
+  }
+
+  private getAppName(): string {
+    return (
+      this.configService.get<string>(ConfigKey.APP_MAIL_SENDER_NAME) ??
+      'Taskboardly'
+    );
   }
 
   private async buildLoginResponse(user: UserEntity): Promise<LoginResponse> {
