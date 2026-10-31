@@ -8,8 +8,11 @@ import { generateRandomToken } from '@common/utils/crypto.util';
 import { normalizeEmail } from '@common/utils/string.util';
 import {
   getAcceptInvitationUrl,
+  getFrontendUrl,
   getRegisterInvitationUrl,
 } from '@common/utils/url.util';
+import { ConfigKey } from '@common/enums/config-key.enum';
+import { renderInvitationEmail } from '@modules/auth/templates/auth-email.template';
 import { EMAIL_PROVIDER, EmailProvider } from '@/providers/brevo.provider';
 import { JwtPayload } from '@/types/jwt-payload.type';
 import { BoardMembersService } from '@modules/board-members/board-members.service';
@@ -445,15 +448,22 @@ export class InvitationsService {
           params.email,
         );
 
+    const appName =
+      this.configService.get<string>(ConfigKey.APP_MAIL_SENDER_NAME) ??
+      'Taskboardly';
     await this.emailProvider.sendEmail(
       params.email,
-      `Taskboardly: You have been invited to join "${params.board.title}"`,
-      `
-        <p>Hi,</p>
-        <p><strong>${params.inviter.displayName ?? params.inviter.email}</strong> has invited you to join the board <strong>${params.board.title}</strong> as <strong>${params.role}</strong>.</p>
-        <p><a href="${invitationUrl}">Open invitation</a></p>
-        <p>This invitation will expire in 7 days.</p>
-      `,
+      `${appName}: You have been invited to join "${params.board.title}"`,
+      renderInvitationEmail({
+        appName,
+        boardTitle: params.board.title,
+        inviterName: params.inviter.displayName ?? params.inviter.email,
+        role: params.role,
+        invitationUrl,
+        frontendUrl: getFrontendUrl(this.configService),
+        inviteeIsActive: params.inviteeIsActive,
+        expiresIn: '7 days',
+      }),
     );
   }
 

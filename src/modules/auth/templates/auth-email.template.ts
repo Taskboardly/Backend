@@ -158,3 +158,50 @@ export function renderResetPasswordEmail(
     frontendUrl: input.frontendUrl,
   });
 }
+
+export interface InvitationEmailInput {
+  appName: string;
+  boardTitle: string;
+  inviterName: string;
+  /** Vai trò được mời (hiển thị nguyên văn, ví dụ MEMBER / PM). */
+  role: string;
+  invitationUrl: string;
+  frontendUrl: string;
+  /** Người được mời đã có tài khoản hay chưa (đổi lời gọi hành động). */
+  inviteeIsActive: boolean;
+  /** Thời gian hiệu lực lời mời, ví dụ "7 days". */
+  expiresIn: string;
+}
+
+export function renderInvitationEmail(input: InvitationEmailInput): string {
+  const appName = escapeHtml(input.appName);
+  const board = escapeHtml(input.boardTitle);
+  const inviter = escapeHtml(input.inviterName);
+  const role = escapeHtml(input.role);
+  const strong = (html: string): string =>
+    `<strong style="color:${COLOR.ink}">${html}</strong>`;
+
+  return renderAuthEmail({
+    appName: input.appName,
+    preheader: `${input.inviterName} invited you to join "${input.boardTitle}" on ${input.appName}.`,
+    greeting: 'You have a new invitation 🎉',
+    title: `Join "${input.boardTitle}"`,
+    paragraphs: [
+      `${strong(inviter)} has invited you to collaborate on the board ${strong(board)} as ${strong(role)}.`,
+      input.inviteeIsActive
+        ? `Click the button below to accept the invitation. You'll be taken straight to the board once you sign in.`
+        : `You don't have a ${appName} account yet. Click the button below to create one — your email is already filled in and you'll join the board right after signing up.`,
+    ],
+    button: {
+      label: input.inviteeIsActive
+        ? 'Open invitation'
+        : 'Create account & join',
+      href: input.invitationUrl,
+    },
+    notes: [
+      `This invitation expires in ${strong(escapeHtml(input.expiresIn))}. After that, ask ${inviter} to send a new one.`,
+      `If you weren't expecting this invitation, you can safely ignore this email.`,
+    ],
+    frontendUrl: input.frontendUrl,
+  });
+}
