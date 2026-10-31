@@ -76,7 +76,7 @@ describe('AuthService', () => {
       displayName: 'New User',
       password: 'Password123!',
       phone: '0123456789',
-    } as RegisterDto;
+    };
 
     it('should throw USER_EMAIL_EXISTS when the email is already registered', async () => {
       usersService.findByEmail.mockResolvedValue(makeUserEntity());
@@ -133,7 +133,7 @@ describe('AuthService', () => {
       await service.register({
         email: 'jane@example.com',
         password: 'Password123!',
-      } as RegisterDto);
+      });
 
       expect(usersService.createForRegistration).toHaveBeenCalledWith(
         expect.objectContaining({ displayName: 'jane' }),

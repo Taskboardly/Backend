@@ -52,7 +52,7 @@ export const makeBoardRecord = (
   over: Partial<BoardRecordFactory> = {},
 ): BoardRecordFactory => ({
   id: 1,
-  title: 'Backlog Board',
+  title: 'Taskboardly Board',
   boardCode: 'BLB',
   description: null,
   type: BoardType.PRIVATE,

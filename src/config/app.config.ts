@@ -34,7 +34,7 @@ export const appConfig = registerAs('app', () => ({
     ) ?? 'no-reply@example.com',
   mailSenderName:
     firstNonEmpty(process.env.MAIL_SENDER_NAME, process.env.ADMIN_EMAIL_NAME) ??
-    'Backlog App',
+    'Taskboardly',
   corsOrigins: parseCsv(process.env.CORS_ORIGINS),
   logDirectory: process.env.LOG_DIR ?? 'logs',
   logMaxFileSizeBytes: Number(

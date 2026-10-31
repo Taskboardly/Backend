@@ -41,7 +41,7 @@ export class BrevoEmailProvider implements OnModuleInit, EmailProvider {
     );
     this.senderName = this.configService.get<string>(
       'app.mailSenderName',
-      'Backlog App',
+      'Taskboardly',
     );
     this.isConfigured = true;
     this.logger.log('Brevo email provider initialised');

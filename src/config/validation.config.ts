@@ -36,7 +36,7 @@ export const validationSchema = Joi.object({
   APP_PUBLIC_URL: Joi.string().uri().optional(),
   BREVO_API_KEY: Joi.string().allow('').optional(),
   MAIL_SENDER_EMAIL: Joi.string().email().default('no-reply@example.com'),
-  MAIL_SENDER_NAME: Joi.string().default('Backlog App'),
+  MAIL_SENDER_NAME: Joi.string().default('Taskboardly'),
   ADMIN_EMAIL_ADDRESS: Joi.string().email().optional(),
   ADMIN_EMAIL_NAME: Joi.string().optional(),
   CORS_ORIGINS: Joi.string().allow('').default(''),

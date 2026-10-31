@@ -447,7 +447,7 @@ export class InvitationsService {
 
     await this.emailProvider.sendEmail(
       params.email,
-      `Backlog: You have been invited to join "${params.board.title}"`,
+      `Taskboardly: You have been invited to join "${params.board.title}"`,
       `
         <p>Hi,</p>
         <p><strong>${params.inviter.displayName ?? params.inviter.email}</strong> has invited you to join the board <strong>${params.board.title}</strong> as <strong>${params.role}</strong>.</p>

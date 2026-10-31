@@ -13,7 +13,7 @@ import { AiToolContext, ToolInputError } from './tool-context';
 
 const board: AiBoardContext = {
   id: 1,
-  title: 'Backlog App',
+  title: 'Taskboardly',
   boardCode: 'BL',
   description: null,
   columns: [

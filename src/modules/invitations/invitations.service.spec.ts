@@ -28,7 +28,7 @@ describe('InvitationsService', () => {
   let emailProvider: MockProxy<EmailProvider>;
   let eventEmitter: MockProxy<EventEmitter2>;
 
-  const board = { id: 1, title: 'Backlog Board', boardCode: 'BLB' };
+  const board = { id: 1, title: 'Taskboardly Board', boardCode: 'BLB' };
   const inviter = makeUserEntity({
     id: 1,
     displayName: 'Inviter',
@@ -930,7 +930,7 @@ describe('InvitationsService', () => {
           {
             invitationId: 11,
             boardId: 1,
-            boardTitle: 'Backlog Board',
+            boardTitle: 'Taskboardly Board',
             boardCode: 'BLB',
             inviteeUserId: 5,
             invitedByUserId: 1,
@@ -1038,7 +1038,7 @@ describe('InvitationsService', () => {
           {
             invitationId: 11,
             boardId: 1,
-            boardTitle: 'Backlog Board',
+            boardTitle: 'Taskboardly Board',
             boardCode: 'BLB',
             inviteeUserId: 10,
             invitedByUserId: 3,
