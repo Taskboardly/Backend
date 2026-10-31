@@ -24,7 +24,7 @@ describe('NotificationsListener', () => {
     context.findCardContext.mockResolvedValue(makeCardContext());
     context.findBoardContext.mockResolvedValue({
       id: 1,
-      title: 'Backlog Board',
+      title: 'Taskboardly Board',
       boardCode: 'BLB',
     });
     context.findActorSnapshot.mockResolvedValue({ id: 1, displayName: 'Lan' });
@@ -50,7 +50,7 @@ describe('NotificationsListener', () => {
   });
 
   const basePayload = {
-    boardTitle: 'Backlog Board',
+    boardTitle: 'Taskboardly Board',
     boardCode: 'BLB',
     cardCode: 'BLB-1',
     cardTitle: 'Sample card',
@@ -269,7 +269,7 @@ describe('NotificationsListener', () => {
     const event = {
       invitationId: 11,
       boardId: 1,
-      boardTitle: 'Backlog Board',
+      boardTitle: 'Taskboardly Board',
       boardCode: 'BLB',
       inviteeUserId: 2,
       invitedByUserId: 1,
@@ -298,7 +298,7 @@ describe('NotificationsListener', () => {
         invitationId: 11,
         candidateUserIds: [2],
         payload: {
-          boardTitle: 'Backlog Board',
+          boardTitle: 'Taskboardly Board',
           boardCode: 'BLB',
           role: BoardMemberRole.PM,
           invitationToken: 'tok',
@@ -321,7 +321,7 @@ describe('NotificationsListener', () => {
     const event = {
       invitationId: 11,
       boardId: 1,
-      boardTitle: 'Backlog Board',
+      boardTitle: 'Taskboardly Board',
       boardCode: 'BLB',
       inviteeUserId: 2,
       invitedByUserId: 1,
@@ -353,7 +353,7 @@ describe('NotificationsListener', () => {
         invitationId: 11,
         candidateUserIds: [1],
         payload: {
-          boardTitle: 'Backlog Board',
+          boardTitle: 'Taskboardly Board',
           boardCode: 'BLB',
           role: BoardMemberRole.MEMBER,
           actorDisplayName: 'Minh',
@@ -492,7 +492,7 @@ describe('NotificationsListener', () => {
         boardId: 1,
         candidateUserIds: [8],
         payload: {
-          boardTitle: 'Backlog Board',
+          boardTitle: 'Taskboardly Board',
           boardCode: 'BLB',
           actorDisplayName: 'Lan',
           oldRole: BoardMemberRole.MEMBER,
@@ -597,7 +597,7 @@ describe('NotificationsListener', () => {
         cardId: 1,
         candidateUserIds: [7],
         payload: {
-          boardTitle: 'Backlog Board',
+          boardTitle: 'Taskboardly Board',
           boardCode: 'BLB',
           cardCode: 'BLB-1',
           cardTitle: 'Sample card',

@@ -271,7 +271,7 @@ export class NotificationEmailProcessor
   private renderContext(): EmailRenderContext {
     return {
       frontendUrl: getFrontendUrl(this.configService),
-      appName: this.configService.get<string>('app.mailSenderName', 'Backlog'),
+      appName: this.configService.get<string>('app.mailSenderName', 'Taskboardly'),
     };
   }
 

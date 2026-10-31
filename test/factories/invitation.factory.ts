@@ -40,7 +40,7 @@ export const makeInvitationRecord = (
   respondedAt: null,
   createdAt: new Date('2026-01-01T00:00:00Z'),
   updatedAt: new Date('2026-01-01T00:00:00Z'),
-  board: { id: 1, title: 'Backlog Board', boardCode: 'BLB' },
+  board: { id: 1, title: 'Taskboardly Board', boardCode: 'BLB' },
   invitee: null,
   invitedBy: makeCardUser({ id: 1 }),
   ...over,

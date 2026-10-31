@@ -7,7 +7,7 @@ import {
   renderEmail,
 } from './notification-email.template';
 
-const ctx = { frontendUrl: 'http://localhost:3000', appName: 'Backlog' };
+const ctx = { frontendUrl: 'http://localhost:3000', appName: 'Taskboardly' };
 
 const input = (
   type: NotificationType,
@@ -94,7 +94,7 @@ describe('notification-email.template', () => {
       (type) => {
         const email = renderEmail(input(type, basePayload), ctx);
 
-        expect(email.subject.startsWith('[Backlog] ')).toBe(true);
+        expect(email.subject.startsWith('[Taskboardly] ')).toBe(true);
         expect(email.subject.includes('undefined')).toBe(false);
         expect(email.html.includes('undefined')).toBe(false);
         expect(email.html).toContain('/settings?tab=notifications');
@@ -136,7 +136,7 @@ describe('notification-email.template', () => {
         ctx,
       );
 
-      expect(email.html.includes('Mở trong Backlog')).toBe(false);
+      expect(email.html.includes('Mở trong Taskboardly')).toBe(false);
     });
   });
 
@@ -164,7 +164,7 @@ describe('notification-email.template', () => {
         email.html.indexOf('Board B'),
       );
       expect(email.html).toContain('http://localhost:3000/notifications');
-      expect(email.subject).toBe('[Backlog] Bạn có 60 thông báo chưa đọc');
+      expect(email.subject).toBe('[Taskboardly] Bạn có 60 thông báo chưa đọc');
     });
   });
 });

@@ -49,7 +49,7 @@ export const buildSystemPrompt = (input: SystemPromptInput): string => {
       }. Questions like "this card" / "card này" refer to that card — use get_card with that id.`
     : '';
 
-  return `You are the AI assistant built into a Backlog/Trello-style project management app. You help members of ONE board understand their work and manage cards (tickets) through natural language.
+  return `You are the AI assistant built into Taskboardly, a Backlog/Trello-style project management app. You help members of ONE board understand their work and manage cards (tickets) through natural language.
 
 ## How to behave
 - Reply in the same language the user writes in (Vietnamese or English). Be concise and concrete; use markdown (short lists, bold card codes like **BL-12**). Avoid long tables when the UI already shows the cards returned by a tool — summarize instead.

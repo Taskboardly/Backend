@@ -14,8 +14,8 @@ export const setupSwagger = (
   }
 
   const config = new DocumentBuilder()
-    .setTitle('Backlog API')
-    .setDescription('API contract for the Backlog BE/FE integration.')
+    .setTitle('Taskboardly API')
+    .setDescription('API contract for the Taskboardly BE/FE integration.')
     .setVersion('1.0')
     .addCookieAuth(
       'refreshToken',
@@ -45,6 +45,6 @@ export const setupSwagger = (
     swaggerOptions: {
       persistAuthorization: true,
     },
-    customSiteTitle: 'Backlog API Docs',
+    customSiteTitle: 'Taskboardly API Docs',
   });
 };

@@ -48,7 +48,7 @@ describe('NotificationEmailProcessor', () => {
       'notification.workerEnabled': true,
       'app.brevoApiKey': 'k',
       'app.frontendUrl': 'http://localhost:3000',
-      'app.mailSenderName': 'Backlog',
+      'app.mailSenderName': 'Taskboardly',
       'notification.digestCron': '0 8 * * *',
       'notification.cronTimezone': 'Asia/Ho_Chi_Minh',
     };

@@ -23,7 +23,7 @@ describe('NotificationsService', () => {
   let errorSpy: jest.SpyInstance;
 
   const payload = {
-    boardTitle: 'Backlog Board',
+    boardTitle: 'Taskboardly Board',
     boardCode: 'BLB',
     cardCode: 'BLB-1',
     cardTitle: 'Sample card',

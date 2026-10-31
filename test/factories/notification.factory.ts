@@ -18,7 +18,7 @@ export const makeNotificationRecord = (
   commentId: null,
   invitationId: null,
   payload: {
-    boardTitle: 'Backlog Board',
+    boardTitle: 'Taskboardly Board',
     boardCode: 'BLB',
     cardCode: 'BLB-1',
     cardTitle: 'Sample card',
@@ -54,7 +54,7 @@ export const makeCardContext = (
   assigneeUserId: 2,
   createdByUserId: 3,
   registeredByUserId: 3,
-  board: { title: 'Backlog Board', boardCode: 'BLB' },
+  board: { title: 'Taskboardly Board', boardCode: 'BLB' },
   ...over,
 });
 

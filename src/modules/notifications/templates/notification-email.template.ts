@@ -151,7 +151,7 @@ const toEscaped = (payload: NotificationPayload): Escaped => {
 };
 
 const appNameOf = (ctx: EmailRenderContext): string =>
-  escapeHtml(ctx.appName || 'Backlog');
+  escapeHtml(ctx.appName || 'Taskboardly');
 
 const footer = (ctx: EmailRenderContext): string =>
   `<tr><td style="padding-top:24px;font-size:12px;color:#777">` +
@@ -177,7 +177,7 @@ export function renderEmail(
   const rows =
     `<tr><td style="padding:16px 0;font-size:18px;font-weight:bold">${appNameOf(ctx)} · ${p.boardTitle}</td></tr>` +
     `<tr><td style="padding:8px 0">${text.line}</td></tr>` +
-    (link ? button(link, 'Mở trong Backlog') : '');
+    (link ? button(link, 'Mở trong Taskboardly') : '');
   return {
     subject: `[${appNameOf(ctx)}] ${text.subject}`,
     html: wrap(rows, ctx),
@@ -215,7 +215,7 @@ export function renderDigestEmail(
   const rows =
     `<tr><td style="padding:16px 0;font-size:18px;font-weight:bold">${appNameOf(ctx)} · Bạn có ${inputs.length} thông báo chưa đọc</td></tr>` +
     body +
-    button(`${ctx.frontendUrl}/notifications`, 'Mở Backlog');
+    button(`${ctx.frontendUrl}/notifications`, 'Mở Taskboardly');
   return {
     subject: `[${appNameOf(ctx)}] Bạn có ${inputs.length} thông báo chưa đọc`,
     html: wrap(rows, ctx),
