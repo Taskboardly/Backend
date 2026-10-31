@@ -89,7 +89,8 @@ jobs:
       - name: Health check (rollback nếu lỗi)
         run: |
           for i in $(seq 1 36); do
-            if curl -fsS "$APP_URL/api/v1/health"; then exit 0; fi
+            # --max-time: URL sai/không phản hồi thì mỗi lần thử fail sau 10s thay vì treo ~2 phút
+            if curl -fsS --max-time 10 "$APP_URL/api/v1/health"; then exit 0; fi
             sleep 5
           done
           echo "::error::API không healthy sau 3 phút — rollback"
