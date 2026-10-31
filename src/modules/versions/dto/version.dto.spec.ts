@@ -6,7 +6,10 @@ import {
   UpdateVersionDto,
 } from './version.dto';
 
-async function validateDto<T extends object>(cls: new () => T, payload: object) {
+async function validateDto<T extends object>(
+  cls: new () => T,
+  payload: object,
+) {
   const instance = plainToInstance(cls, payload);
   const errors = await validate(instance, {
     whitelist: true,

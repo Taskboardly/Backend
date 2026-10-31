@@ -9,7 +9,7 @@ export class CreateInvitationDto {
     example: 'member@example.com',
     description: 'Email address that will receive the board invitation.',
   })
-  @Transform(({ value }) =>
+  @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? normalizeEmail(value) : value,
   )
   @IsEmail()

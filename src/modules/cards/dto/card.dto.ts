@@ -19,17 +19,12 @@ const toNumberArray = ({ value }: { value: unknown }) => {
     return undefined;
   }
 
-  const values = Array.isArray(value) ? value : String(value).split(',');
+  const values = Array.isArray(value)
+    ? value
+    : typeof value === 'string'
+      ? value.split(',')
+      : [value];
   return values.map((item) => Number(item));
-};
-
-const toStringArray = ({ value }: { value: unknown }) => {
-  if (value === undefined || value === null || value === '') {
-    return undefined;
-  }
-
-  const values = Array.isArray(value) ? value : String(value).split(',');
-  return values.map((item) => String(item).trim());
 };
 
 export class CreateCardDto {
@@ -56,7 +51,10 @@ export class CreateCardDto {
   @IsString()
   description?: string;
 
-  @ApiPropertyOptional({ example: 2, description: 'Priority: 1=LOW, 2=MEDIUM, 3=HIGH' })
+  @ApiPropertyOptional({
+    example: 2,
+    description: 'Priority: 1=LOW, 2=MEDIUM, 3=HIGH',
+  })
   @IsOptional()
   @Type(() => Number)
   @IsInt()
@@ -131,7 +129,10 @@ export class UpdateCardDto {
   @Min(1)
   columnId?: number;
 
-  @ApiPropertyOptional({ example: 3, description: 'Priority: 1=LOW, 2=MEDIUM, 3=HIGH' })
+  @ApiPropertyOptional({
+    example: 3,
+    description: 'Priority: 1=LOW, 2=MEDIUM, 3=HIGH',
+  })
   @IsOptional()
   @Type(() => Number)
   @IsInt()
@@ -208,7 +209,10 @@ export class ListBoardCardsQueryDto {
   @IsString()
   cardCode?: string;
 
-  @ApiPropertyOptional({ example: '1,3', description: 'Priority: 1=LOW, 2=MEDIUM, 3=HIGH' })
+  @ApiPropertyOptional({
+    example: '1,3',
+    description: 'Priority: 1=LOW, 2=MEDIUM, 3=HIGH',
+  })
   @IsOptional()
   @Transform(toNumberArray)
   @IsArray()

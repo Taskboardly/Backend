@@ -41,7 +41,11 @@ export class CreateIssueTypeDto {
   @MaxLength(50)
   name: string;
 
-  @ApiPropertyOptional({ enum: StatusColor, example: StatusColor.BLUE, default: StatusColor.BLUE })
+  @ApiPropertyOptional({
+    enum: StatusColor,
+    example: StatusColor.BLUE,
+    default: StatusColor.BLUE,
+  })
   @IsOptional()
   @IsEnum(StatusColor)
   statusColor: StatusColor = StatusColor.BLUE;

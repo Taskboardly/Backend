@@ -1,10 +1,7 @@
 import { mockDeep, DeepMockProxy } from 'jest-mock-extended';
 import { CommentType } from '@prisma/client';
 import { PrismaService } from '@database/prisma/prisma.service';
-import {
-  CommentsRepository,
-  commentSelect,
-} from './comments.repository';
+import { CommentsRepository, commentSelect } from './comments.repository';
 import { makeCommentRecord } from '../../../../test/factories/comment.factory';
 
 describe('CommentsRepository', () => {

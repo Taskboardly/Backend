@@ -1,6 +1,5 @@
 import { mock, MockProxy } from 'jest-mock-extended';
 import { HttpStatus } from '@nestjs/common';
-import { BusinessException } from '@common/exceptions/business.exception';
 import { ErrorCode } from '@common/exceptions/error-code';
 import * as cryptoUtil from '@common/utils/crypto.util';
 import { UsersService } from './users.service';

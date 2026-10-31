@@ -57,10 +57,17 @@ describe('ColumnsService', () => {
   });
 
   describe('create', () => {
-    const dto: CreateColumnDto = { title: 'Review', statusColor: StatusColor.BLUE };
+    const dto: CreateColumnDto = {
+      title: 'Review',
+      statusColor: StatusColor.BLUE,
+    };
 
     it('should create the column and attach an empty cards array', async () => {
-      const created = makeColumnRecord({ id: 5, title: dto.title, statusColor: dto.statusColor });
+      const created = makeColumnRecord({
+        id: 5,
+        title: dto.title,
+        statusColor: dto.statusColor,
+      });
       columnsRepository.create.mockResolvedValue(created as never);
 
       const result = await service.create(user, 1, dto);
@@ -129,9 +136,10 @@ describe('ColumnsService', () => {
 
       await service.update(user, 1, 2, cardsDto);
 
-      expect(columnsRepository.countMatchingCards).toHaveBeenCalledWith(2, [
-        11, 12,
-      ]);
+      expect(columnsRepository.countMatchingCards).toHaveBeenCalledWith(
+        2,
+        [11, 12],
+      );
       expect(columnsRepository.update).toHaveBeenCalledWith(2, cardsDto);
     });
 
@@ -146,9 +154,7 @@ describe('ColumnsService', () => {
       columnsRepository.findActiveById.mockResolvedValue(column as never);
       columnsRepository.countMatchingCards.mockResolvedValue(1);
 
-      await expect(
-        service.update(user, 1, 2, cardsDto),
-      ).rejects.toMatchObject({
+      await expect(service.update(user, 1, 2, cardsDto)).rejects.toMatchObject({
         status: HttpStatus.BAD_REQUEST,
         response: { errorCode: ErrorCode.CARDS_NOT_BELONG_TO_COLUMN },
       });
@@ -211,7 +217,9 @@ describe('ColumnsService', () => {
     it('should soft delete the column with its cards and return a fixed success message', async () => {
       const column = makeColumnRecord({ id: 2, boardId: 1 });
       columnsRepository.findActiveById.mockResolvedValue(column as never);
-      columnsRepository.softDeleteWithCards.mockResolvedValue(undefined as never);
+      columnsRepository.softDeleteWithCards.mockResolvedValue(
+        undefined as never,
+      );
 
       const result = await service.remove(user, 1, 2);
 

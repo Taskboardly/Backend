@@ -80,7 +80,10 @@ export class CardResponseDto {
   @ApiPropertyOptional({ example: '' })
   description?: string | null;
 
-  @ApiPropertyOptional({ example: 2, description: 'Priority: 1=LOW, 2=MEDIUM, 3=HIGH' })
+  @ApiPropertyOptional({
+    example: 2,
+    description: 'Priority: 1=LOW, 2=MEDIUM, 3=HIGH',
+  })
   priority?: number | null;
 
   @ApiPropertyOptional({ example: 1 })

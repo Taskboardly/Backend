@@ -136,8 +136,7 @@ describe('InvitationsService', () => {
 
     it('should translate a P2002 conflict from the repository into INVITATION_ALREADY_PENDING', async () => {
       const prismaError = Object.create(
-        require('@prisma/client').Prisma.PrismaClientKnownRequestError
-          .prototype,
+        Prisma.PrismaClientKnownRequestError.prototype,
       );
       prismaError.code = 'P2002';
       invitationsRepository.create.mockRejectedValue(prismaError);

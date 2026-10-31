@@ -16,7 +16,6 @@ import {
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class ListColumnsQueryDto {
-
   @ApiPropertyOptional({ example: 0 })
   @IsOptional()
   @Type(() => Number)
@@ -34,7 +33,6 @@ export class ListColumnsQueryDto {
 }
 
 export class CreateColumnDto {
-
   @ApiProperty({ example: 'Review', minLength: 2, maxLength: 50 })
   @IsString()
   @MinLength(2)

@@ -1,7 +1,4 @@
-import {
-  DOCUMENT_MIME_TYPES,
-  IMAGE_MIME_TYPES,
-} from '@common/upload';
+import { DOCUMENT_MIME_TYPES, IMAGE_MIME_TYPES } from '@common/upload';
 
 /**
  * Định dạng file cho phép đính kèm (comment / ticket).

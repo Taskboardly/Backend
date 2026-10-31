@@ -1,0 +1,97 @@
+name: CI/CD
+
+on:
+  pull_request:
+    branches: [dev]
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: Lint · Type check · Test · Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx prisma generate
+      - name: Lint
+        run: npx eslint "{src,apps,libs,test}/**/*.ts"
+      - name: Type check
+        run: npx tsc --noEmit
+      - name: Unit test
+        run: npx jest --ci
+      - name: Build
+        run: npm run build
+
+  # Build image trên runner → `docker save` qua SSH sang EC2 (không cần registry).
+  # Key CI trên server bị khoá vào deploy/ci-deploy.sh (load | up | rollback).
+  deploy:
+    name: Deploy to EC2
+    needs: ci
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: ${{ vars.APP_URL }}
+    concurrency:
+      group: deploy-api
+      cancel-in-progress: false
+    env:
+      EC2_HOST: ${{ secrets.EC2_HOST }}
+      APP_URL: ${{ vars.APP_URL }}
+      IMAGE: backlog-api:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: ${{ env.IMAGE }}
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,mode=max,scope=api
+      - name: Set up SSH
+        env:
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$EC2_SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -t ed25519 "$EC2_HOST" >> ~/.ssh/known_hosts
+      - name: Upload image
+        run: docker save "$IMAGE" | gzip -1 | ssh -i ~/.ssh/id_deploy "ubuntu@$EC2_HOST" load api
+      # Secret SERVER_ENV = toàn bộ file .env của server (nguồn chuẩn duy nhất).
+      # Chưa cấu hình thì giữ nguyên .env đang có trên server.
+      - name: Sync server .env
+        env:
+          SERVER_ENV: ${{ secrets.SERVER_ENV }}
+        run: |
+          if [ -z "$SERVER_ENV" ]; then
+            echo "::warning::Chưa có secret SERVER_ENV — giữ nguyên .env trên server"
+            exit 0
+          fi
+          printf '%s\n' "$SERVER_ENV" | ssh -i ~/.ssh/id_deploy "ubuntu@$EC2_HOST" env api
+      - name: Restart api
+        run: ssh -i ~/.ssh/id_deploy "ubuntu@$EC2_HOST" up api "$GITHUB_SHA"
+      - name: Health check (rollback nếu lỗi)
+        run: |
+          for i in $(seq 1 36); do
+            if curl -fsS "$APP_URL/api/v1/health"; then exit 0; fi
+            sleep 5
+          done
+          echo "::error::API không healthy sau 3 phút — rollback"
+          ssh -i ~/.ssh/id_deploy "ubuntu@$EC2_HOST" rollback api
+          exit 1
