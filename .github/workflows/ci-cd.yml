@@ -73,6 +73,17 @@ jobs:
           ssh-keyscan -t ed25519 "$EC2_HOST" >> ~/.ssh/known_hosts
       - name: Upload image
         run: docker save "$IMAGE" | gzip -1 | ssh -i ~/.ssh/id_deploy "ubuntu@$EC2_HOST" load api
+      # Secret SERVER_ENV = toàn bộ file .env của server (nguồn chuẩn duy nhất).
+      # Chưa cấu hình thì giữ nguyên .env đang có trên server.
+      - name: Sync server .env
+        env:
+          SERVER_ENV: ${{ secrets.SERVER_ENV }}
+        run: |
+          if [ -z "$SERVER_ENV" ]; then
+            echo "::warning::Chưa có secret SERVER_ENV — giữ nguyên .env trên server"
+            exit 0
+          fi
+          printf '%s\n' "$SERVER_ENV" | ssh -i ~/.ssh/id_deploy "ubuntu@$EC2_HOST" env api
       - name: Restart api
         run: ssh -i ~/.ssh/id_deploy "ubuntu@$EC2_HOST" up api "$GITHUB_SHA"
       - name: Health check (rollback nếu lỗi)
