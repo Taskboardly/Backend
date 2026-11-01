@@ -1,11 +1,5 @@
 import { Transform } from 'class-transformer';
-import {
-  IsOptional,
-  IsString,
-  IsUrl,
-  MaxLength,
-  MinLength,
-} from 'class-validator';
+import { IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { normalizeString } from '@common/utils/string.util';
 
@@ -19,11 +13,6 @@ export class UpdateProfileDto {
     typeof value === 'string' ? normalizeString(value) : value,
   )
   displayName?: string;
-
-  @ApiPropertyOptional({ example: 'https://example.com/avatar.png' })
-  @IsOptional()
-  @IsUrl()
-  avatar?: string;
 
   @ApiPropertyOptional({ maxLength: 32, example: '0901234567' })
   @IsOptional()

@@ -8,14 +8,18 @@ import { UserResponseDto } from './dto/user-response.dto';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { makeUserEntity } from '../../../test/factories/user.factory';
+import { StorageService } from '@shared/storage/storage.service';
+import { mockStorageService } from '../../../test/factories/storage.factory';
 
 describe('UsersService', () => {
   let service: UsersService;
   let usersRepository: MockProxy<UsersRepository>;
+  let storageService: MockProxy<StorageService>;
 
   beforeEach(() => {
     usersRepository = mock<UsersRepository>();
-    service = new UsersService(usersRepository);
+    storageService = mockStorageService();
+    service = new UsersService(usersRepository, storageService);
   });
 
   afterEach(() => {

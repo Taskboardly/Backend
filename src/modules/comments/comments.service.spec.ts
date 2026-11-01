@@ -13,6 +13,8 @@ import { CommentsService } from './comments.service';
 import { CommentsRepository } from './repositories/comments.repository';
 import { makeJwtPayload } from '../../../test/factories/jwt-payload.factory';
 import { makeCommentRecord } from '../../../test/factories/comment.factory';
+import { StorageService } from '@shared/storage/storage.service';
+import { mockStorageService } from '../../../test/factories/storage.factory';
 
 describe('CommentsService', () => {
   let service: CommentsService;
@@ -20,6 +22,7 @@ describe('CommentsService', () => {
   let cardsService: MockProxy<CardsService>;
   let attachmentsService: MockProxy<AttachmentsService>;
   let eventEmitter: MockProxy<EventEmitter2>;
+  let storageService: MockProxy<StorageService>;
 
   beforeEach(() => {
     eventEmitter = mock<EventEmitter2>();
@@ -27,6 +30,7 @@ describe('CommentsService', () => {
     commentsRepository = mock<CommentsRepository>();
     cardsService = mock<CardsService>();
     attachmentsService = mock<AttachmentsService>();
+    storageService = mockStorageService();
     attachmentsService.uploadFiles.mockResolvedValue([]);
     attachmentsService.addFilesToComment.mockResolvedValue([]);
     attachmentsService.removeFromComment.mockResolvedValue(undefined);
@@ -42,6 +46,7 @@ describe('CommentsService', () => {
       cardsService,
       attachmentsService,
       eventEmitter,
+      storageService,
     );
   });
 
@@ -97,7 +102,6 @@ describe('CommentsService', () => {
         {
           fileName: 'a.png',
           fileKey: 'key-a',
-          fileUrl: 'http://x/key-a',
           mimeType: 'image/png',
           fileSize: 10,
           uploadedByUserId: 7,

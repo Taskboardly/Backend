@@ -30,6 +30,7 @@ import {
   BoardUsersResponseDto,
 } from './dto/board-response.dto';
 import { BoardsRepository } from './repositories/boards.repository';
+import { StorageService } from '@shared/storage/storage.service';
 import { BusinessException } from '@common/exceptions/business.exception';
 import { ErrorCode } from '@common/exceptions/error-code';
 
@@ -50,6 +51,7 @@ export class BoardsService {
     private readonly boardAccessService: BoardAccessService,
     private readonly boardMembersService: BoardMembersService,
     private readonly eventEmitter: EventEmitter2,
+    private readonly storageService: StorageService,
   ) {}
 
   async create(
@@ -290,7 +292,7 @@ export class BoardsService {
           email: item.user.email,
           username: emailPrefix,
           displayName: item.user.displayName,
-          avatar: item.user.avatar,
+          avatar: this.storageService.toPublicUrl(item.user.avatar),
           userCode: item.user.userCode,
           createdAt: item.createdAt,
           updatedAt: item.updatedAt,

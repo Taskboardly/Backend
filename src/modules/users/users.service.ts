@@ -11,6 +11,7 @@ import {
 import { normalizeEmail } from '@common/utils/string.util';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
+import { StorageService } from '@shared/storage/storage.service';
 import { UserEntity } from './entities/user.entity';
 import { UserResponseDto } from './dto/user-response.dto';
 import { UsersRepository } from './repositories/users.repository';
@@ -32,7 +33,10 @@ type UserSortField = (typeof USER_SORT_FIELDS)[number];
 
 @Injectable()
 export class UsersService {
-  constructor(private readonly usersRepository: UsersRepository) {}
+  constructor(
+    private readonly usersRepository: UsersRepository,
+    private readonly storageService: StorageService,
+  ) {}
 
   async create(dto: CreateUserDto): Promise<UserResponseDto> {
     const user = await this.createForRegistration(dto);
@@ -241,7 +245,7 @@ export class UsersService {
   }
 
   private toResponse(user: UserEntity): UserResponseDto {
-    return new UserResponseDto(user);
+    return new UserResponseDto(this.storageService.withAvatarUrl(user));
   }
 
   private throwUserNotFound(): never {

@@ -198,7 +198,6 @@ describe('CommentsRepository', () => {
         {
           fileName: 'a.png',
           fileKey: 'key-a',
-          fileUrl: 'http://x/key-a',
           mimeType: 'image/png',
           fileSize: 10,
           uploadedByUserId: 9,

@@ -11,6 +11,7 @@ import {
   notificationConfig,
   redisConfig,
   socketConfig,
+  storageConfig,
 } from '@config/index';
 import { NOTIFICATION_EVENT_EMITTER_OPTIONS } from './notification-events';
 import { NotificationsController } from './notifications.controller';
@@ -42,6 +43,7 @@ describe('NotificationsModule (wiring)', () => {
             notificationConfig,
             redisConfig,
             socketConfig,
+            storageConfig,
           ],
         }),
         EventEmitterModule.forRoot(NOTIFICATION_EVENT_EMITTER_OPTIONS),

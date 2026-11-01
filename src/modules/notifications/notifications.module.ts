@@ -28,6 +28,7 @@ import { NotificationContextRepository } from './repositories/notification-conte
 import { NotificationPreferencesRepository } from './repositories/notification-preferences.repository';
 import { NotificationsRepository } from './repositories/notifications.repository';
 import { WsAuthService } from './socket/ws-auth.service';
+import { StorageModule } from '@shared/storage/storage.module';
 
 @Module({
   // Không import module nghiệp vụ nào (README mục 3). PrismaModule là @Global nên
@@ -36,6 +37,7 @@ import { WsAuthService } from './socket/ws-auth.service';
   imports: [
     JwtModule.register({}),
     UsersModule,
+    StorageModule,
     BullModule.registerQueue({
       name: NOTIFICATION_EMAIL_QUEUE,
       defaultJobOptions: NOTIFICATION_JOB_DEFAULT_OPTIONS,

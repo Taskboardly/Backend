@@ -33,6 +33,7 @@ import {
   DeleteCardResponseDto,
   MoveCardResponseDto,
 } from './dto/card-response.dto';
+import { StorageService } from '@shared/storage/storage.service';
 import { CardHistoryService } from './card-history.service';
 import { CardsRepository } from './repositories/cards.repository';
 
@@ -50,6 +51,7 @@ export class CardsService {
     private readonly attachmentsService: AttachmentsService,
     private readonly cardHistoryService: CardHistoryService,
     private readonly eventEmitter: EventEmitter2,
+    private readonly storageService: StorageService,
   ) {}
 
   async create(
@@ -536,7 +538,7 @@ export class CardsService {
       id: user.id,
       email: user.email,
       displayName: user.displayName,
-      avatar: user.avatar,
+      avatar: this.storageService.toPublicUrl(user.avatar),
     };
   }
 

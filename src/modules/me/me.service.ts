@@ -4,6 +4,7 @@ import { JwtPayload } from '@/types/jwt-payload.type';
 import { UploadedFile } from '@common/upload';
 import { StorageService } from '@shared/storage/storage.service';
 import { UsersService } from '@modules/users/users.service';
+import { UserEntity } from '@modules/users/entities/user.entity';
 import {
   NOTIFICATION_EVENTS,
   emitNotificationEvent,
@@ -23,7 +24,7 @@ export class MeService {
   async getProfile(user: JwtPayload): Promise<MeProfileDto> {
     const entity = await this.usersService.findExistingById(user.userId);
 
-    return new MeProfileDto(entity);
+    return this.toProfile(entity);
   }
 
   async updateProfile(
@@ -32,7 +33,7 @@ export class MeService {
   ): Promise<MeProfileDto> {
     const entity = await this.usersService.updateProfile(user.userId, dto);
 
-    return new MeProfileDto(entity);
+    return this.toProfile(entity);
   }
 
   async changePassword(
@@ -57,16 +58,22 @@ export class MeService {
     user: JwtPayload,
     file: UploadedFile,
   ): Promise<MeProfileDto> {
-    const { url } = await this.storageService.upload({
+    // DB chỉ lưu key; URL ghép lúc trả response (xem StorageService.toPublicUrl).
+    const { key } = await this.storageService.upload({
       filename: file.originalname,
       mimeType: file.mimetype,
       buffer: file.buffer!,
+      kind: 'avatar',
     });
 
     const entity = await this.usersService.updateProfile(user.userId, {
-      avatar: url,
+      avatar: key,
     });
 
-    return new MeProfileDto(entity);
+    return this.toProfile(entity);
+  }
+
+  private toProfile(entity: UserEntity): MeProfileDto {
+    return new MeProfileDto(this.storageService.withAvatarUrl(entity));
   }
 }

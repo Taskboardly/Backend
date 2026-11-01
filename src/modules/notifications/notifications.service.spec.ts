@@ -13,6 +13,11 @@ import {
   NotificationsRepository,
 } from './repositories/notifications.repository';
 import { makeNotificationRecord } from '../../../test/factories/notification.factory';
+import { StorageService } from '@shared/storage/storage.service';
+import {
+  mockStorageService,
+  publicFileUrl,
+} from '../../../test/factories/storage.factory';
 
 describe('NotificationsService', () => {
   let service: NotificationsService;
@@ -20,6 +25,7 @@ describe('NotificationsService', () => {
   let preferencesRepository: MockProxy<NotificationPreferencesRepository>;
   let publisher: MockProxy<NotificationPublisher>;
   let emailNotifier: MockProxy<EmailNotifier>;
+  let storageService: MockProxy<StorageService>;
   let errorSpy: jest.SpyInstance;
 
   const payload = {
@@ -44,6 +50,7 @@ describe('NotificationsService', () => {
     preferencesRepository = mock<NotificationPreferencesRepository>();
     publisher = mock<NotificationPublisher>();
     emailNotifier = mock<EmailNotifier>();
+    storageService = mockStorageService();
     preferencesRepository.findForUsers.mockResolvedValue([]);
     notificationsRepository.countUnread.mockResolvedValue(3);
     notificationsRepository.createManyAndReturn.mockImplementation(
@@ -69,6 +76,7 @@ describe('NotificationsService', () => {
       preferencesRepository,
       publisher,
       emailNotifier,
+      storageService,
     );
   });
 
@@ -236,7 +244,7 @@ describe('NotificationsService', () => {
 
       expect(publisher.publishNew.mock.calls[0][1]).toEqual(
         expect.objectContaining({
-          actor: { id: 1, displayName: 'User', avatar: 'a.png' },
+          actor: { id: 1, displayName: 'User', avatar: publicFileUrl('a.png') },
           readAt: '2026-02-03T05:00:00.000Z',
         }),
       );

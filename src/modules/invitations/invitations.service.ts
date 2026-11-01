@@ -30,6 +30,7 @@ import {
   CreateInvitationDto,
   ListBoardInvitationsQueryDto,
 } from './dto/create-invitation.dto';
+import { StorageService } from '@shared/storage/storage.service';
 import { InvitationResponseDto } from './dto/invitation-response.dto';
 import {
   InvitationRecord,
@@ -50,6 +51,7 @@ export class InvitationsService {
     @Inject(EMAIL_PROVIDER)
     private readonly emailProvider: EmailProvider,
     private readonly eventEmitter: EventEmitter2,
+    private readonly storageService: StorageService,
   ) {}
 
   async createForBoard(
@@ -482,8 +484,8 @@ export class InvitationsService {
       expiresAt: invitation.expiresAt,
       respondedAt: invitation.respondedAt,
       board: invitation.board,
-      invitee: invitation.invitee,
-      invitedBy: invitation.invitedBy,
+      invitee: this.storageService.withAvatarUrl(invitation.invitee),
+      invitedBy: this.storageService.withAvatarUrl(invitation.invitedBy),
       createdAt: invitation.createdAt,
       updatedAt: invitation.updatedAt,
       ...(options.includeToken ? { token: invitation.token } : {}),

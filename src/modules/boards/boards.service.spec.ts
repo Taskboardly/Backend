@@ -12,6 +12,8 @@ import { CreateSampleBoardDto, DuplicateBoardDto } from './dto/board.dto';
 import { DEFAULT_SAMPLE_BOARD_LOCALE } from './constants';
 import { makeBoardRecord } from '../../../test/factories/board.factory';
 import { makeJwtPayload } from '../../../test/factories/jwt-payload.factory';
+import { StorageService } from '@shared/storage/storage.service';
+import { mockStorageService } from '../../../test/factories/storage.factory';
 
 /**
  * Cover `duplicate` và `createSample` — các method còn lại
@@ -23,6 +25,7 @@ describe('BoardsService', () => {
   let boardAccessService: MockProxy<BoardAccessService>;
   let boardMembersService: MockProxy<BoardMembersService>;
   let eventEmitter: MockProxy<EventEmitter2>;
+  let storageService: MockProxy<StorageService>;
 
   const user = makeJwtPayload({ userId: 7 });
   const dto: DuplicateBoardDto = {
@@ -45,6 +48,7 @@ describe('BoardsService', () => {
     boardsRepository = mock<BoardsRepository>();
     boardAccessService = mock<BoardAccessService>();
     boardMembersService = mock<BoardMembersService>();
+    storageService = mockStorageService();
     eventEmitter = mock<EventEmitter2>();
     eventEmitter.emit.mockReturnValue(true);
     // Actor mặc định là ADMIN; test leo thang quyền tự override thành PM.
@@ -54,6 +58,7 @@ describe('BoardsService', () => {
       boardAccessService,
       boardMembersService,
       eventEmitter,
+      storageService,
     );
   });
 

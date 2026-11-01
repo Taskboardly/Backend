@@ -8,9 +8,16 @@ import { CardsController } from './cards.controller';
 import { CardsService } from './cards.service';
 import { CardHistoryService } from './card-history.service';
 import { CardsRepository } from './repositories/cards.repository';
+import { StorageModule } from '@shared/storage/storage.module';
 
 @Module({
-  imports: [BoardsModule, IssueTypesModule, VersionsModule, AttachmentsModule],
+  imports: [
+    BoardsModule,
+    IssueTypesModule,
+    VersionsModule,
+    AttachmentsModule,
+    StorageModule,
+  ],
   controllers: [CardsController],
   // CommentsRepository được đăng ký lại ở đây (stateless, chỉ cần
   // PrismaService global) thay vì import CommentsModule — CommentsModule

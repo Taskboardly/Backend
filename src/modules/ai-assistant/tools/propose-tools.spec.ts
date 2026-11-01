@@ -10,6 +10,7 @@ import {
   createProposeUpdateCardTool,
 } from './propose-tools';
 import { AiToolContext, ToolInputError } from './tool-context';
+import { mockStorageService } from '../../../../test/factories/storage.factory';
 
 const board: AiBoardContext = {
   id: 1,
@@ -88,7 +89,7 @@ const buildContext = (
       findFirst: jest.fn().mockResolvedValue(existingCard),
     },
   } as unknown as PrismaService;
-  const boardContext = new AiBoardContextService(prisma);
+  const boardContext = new AiBoardContextService(prisma, mockStorageService());
 
   return {
     boardId: 1,

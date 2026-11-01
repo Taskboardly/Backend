@@ -47,7 +47,8 @@ export function ApiUpdateProfileDocs() {
   return applyDecorators(
     ApiOperation({
       summary: 'Update my profile',
-      description: 'Update displayName, avatar, or phone of the current user.',
+      description:
+        'Update displayName or phone of the current user. Avatar changes only via POST /me/avatar.',
     }),
     ...authDocs,
     ApiItemResponse(MeProfileDto, {

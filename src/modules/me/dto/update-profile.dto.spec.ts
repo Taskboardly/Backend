@@ -9,7 +9,6 @@ describe('UpdateProfileDto', () => {
   it('should pass validation with a valid full payload', async () => {
     const dto = plainToInstance(UpdateProfileDto, {
       displayName: 'John Doe',
-      avatar: 'https://example.com/avatar.png',
       phone: '0901234567',
     });
 
@@ -58,16 +57,14 @@ describe('UpdateProfileDto', () => {
     expect(errors[0].constraints).toHaveProperty('isString');
   });
 
-  it('should fail validation when avatar is not a valid URL', async () => {
+  it('should reject avatar since it can only change through the upload endpoint', async () => {
     const dto = plainToInstance(UpdateProfileDto, {
-      avatar: 'not-a-url',
+      avatar: 'https://evil.example/x.png',
     });
 
     const errors = await validate(dto, VALIDATOR_OPTIONS);
 
-    expect(errors).toHaveLength(1);
-    expect(errors[0].property).toBe('avatar');
-    expect(errors[0].constraints).toHaveProperty('isUrl');
+    expect(errors.some((e) => e.property === 'avatar')).toBe(true);
   });
 
   it('should fail validation when phone is not a string', async () => {

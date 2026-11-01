@@ -43,10 +43,22 @@ export const validationSchema = Joi.object({
   LOG_DIR: Joi.string().default('logs'),
   LOG_MAX_FILE_SIZE_BYTES: Joi.number().integer().min(1024).default(10_485_760),
   UPLOAD_DIR: Joi.string().default('uploads'),
-  UPLOAD_BASE_URL: Joi.string().uri().optional(),
+  // Production: URL avatar/attachment ghép từ đây — thiếu là mọi link trỏ về localhost.
+  UPLOAD_BASE_URL: Joi.string()
+    .uri()
+    .when('NODE_ENV', {
+      is: AppEnv.Production,
+      then: Joi.when('STORAGE_DRIVER', {
+        is: 's3',
+        then: Joi.optional(),
+        otherwise: Joi.required(),
+      }),
+    }),
   STORAGE_DRIVER: Joi.string().valid('local', 's3').default('local'),
   S3_REGION: Joi.string().default('ap-southeast-1'),
-  S3_BUCKET: Joi.string().allow('').optional(),
+  S3_BUCKET: Joi.string()
+    .allow('')
+    .when('STORAGE_DRIVER', { is: 's3', then: Joi.string().required() }),
   S3_ACCESS_KEY_ID: Joi.string().allow('').optional(),
   S3_SECRET_ACCESS_KEY: Joi.string().allow('').optional(),
   S3_ENDPOINT: Joi.string().uri().allow('').optional(),
