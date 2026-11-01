@@ -57,10 +57,12 @@ import { AppController } from './app.controller';
         abortEarly: false,
       },
     }),
+    // Rate limit mặc định 100 request / 60 giây mỗi IP. Môi trường test E2E chạy nhiều worker
+    // từ cùng 1 IP vượt ngưỡng này → cho phép nới bằng env THROTTLE_LIMIT / THROTTLE_TTL_MS (không đặt = như cũ).
     ThrottlerModule.forRoot([
       {
-        ttl: 60_000,
-        limit: 100,
+        ttl: Number(process.env.THROTTLE_TTL_MS) || 60_000,
+        limit: Number(process.env.THROTTLE_LIMIT) || 100,
       },
     ]),
     EventEmitterModule.forRoot(NOTIFICATION_EVENT_EMITTER_OPTIONS),
