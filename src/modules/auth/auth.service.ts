@@ -207,10 +207,14 @@ export class AuthService {
     return { ...loginResponse, status: GoogleAuthStatus.AUTHENTICATED };
   }
 
+  /**
+   * Kích hoạt tài khoản rồi cấp phiên luôn (như login) để người dùng vào thẳng
+   * dashboard sau khi bấm liên kết trong mail, không phải đăng nhập lại.
+   */
   async verifyAccount(dto: {
     email: string;
     token: string;
-  }): Promise<UserResponse> {
+  }): Promise<LoginResponse> {
     const user = await this.usersService.findByEmail(dto.email);
 
     if (!user) {
@@ -240,7 +244,7 @@ export class AuthService {
     );
     await this.invitationsService.bindPendingByEmail(verifiedUser);
 
-    return this.toUserResponse(verifiedUser);
+    return this.buildLoginResponse(verifiedUser);
   }
 
   async forgotPassword(dto: ForgotPasswordDto): Promise<{ message: string }> {
@@ -470,8 +474,11 @@ export class AuthService {
     );
   }
 
-  private async buildLoginResponse(user: UserEntity): Promise<LoginResponse> {
-    const userDto = new UserResponseDto(user);
+  private async buildLoginResponse(
+    user: UserEntity | UserResponseDto,
+  ): Promise<LoginResponse> {
+    const userDto =
+      user instanceof UserResponseDto ? user : new UserResponseDto(user);
     const jwtPayload = this.toPayload(userDto);
     const [accessToken, refreshToken] = await Promise.all([
       this.tokenService.signAccessToken(jwtPayload),

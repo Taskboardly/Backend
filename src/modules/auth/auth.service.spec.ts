@@ -561,14 +561,19 @@ describe('AuthService', () => {
       });
     });
 
-    it('should verify the account, bind pending invitations and return the response', async () => {
+    it('should verify the account, bind pending invitations and sign the user in', async () => {
       usersService.findByEmail.mockResolvedValue(
         makeUserEntity({ id: 3, isActive: false, verifyToken: dto.token }),
       );
       const verified = new UserResponseDto(
-        makeUserEntity({ id: 3, isActive: true }),
+        makeUserEntity({ id: 3, email: dto.email, isActive: true }),
       );
       usersService.verifyAccount.mockResolvedValue(verified);
+      const expiresAt = new Date('2026-06-09T00:00:00.000Z');
+      tokenService.signAccessToken.mockResolvedValue('access-token');
+      tokenService.signRefreshToken.mockResolvedValue('refresh-token');
+      tokenService.hashToken.mockReturnValue('refresh-hash');
+      tokenService.getTokenExpiresAt.mockReturnValue(expiresAt);
 
       const result = await service.verifyAccount(dto);
 
@@ -576,8 +581,22 @@ describe('AuthService', () => {
       expect(invitationsService.bindPendingByEmail).toHaveBeenCalledWith(
         verified,
       );
+      expect(tokenService.signAccessToken).toHaveBeenCalledWith({
+        userId: 3,
+        email: dto.email,
+      });
+      expect(refreshTokenRepository.create).toHaveBeenCalledWith({
+        userId: 3,
+        tokenHash: 'refresh-hash',
+        expiresAt,
+      });
       expect(result).toEqual(
-        expect.objectContaining({ id: 3, isActive: true }),
+        expect.objectContaining({
+          id: 3,
+          isActive: true,
+          accessToken: 'access-token',
+          refreshToken: 'refresh-token',
+        }),
       );
     });
   });
