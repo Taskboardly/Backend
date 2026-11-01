@@ -33,7 +33,10 @@ describe('validation.config', () => {
   };
 
   describe('production', () => {
-    const prod = { NODE_ENV: AppEnv.Production };
+    const prod = {
+      NODE_ENV: AppEnv.Production,
+      UPLOAD_BASE_URL: 'https://example.com/uploads',
+    };
 
     it('should reject the .env.example placeholder secrets', () => {
       const keys = errorKeys({ ...prod, ...placeholderEnv });
@@ -123,6 +126,30 @@ describe('validation.config', () => {
           JWT_REFRESH_SECRET: accessSecret,
         }).error,
       ).toBeUndefined();
+    });
+  });
+
+  describe('storage', () => {
+    it('should require UPLOAD_BASE_URL in production with the local driver', () => {
+      expect(
+        errorKeys({
+          NODE_ENV: AppEnv.Production,
+          JWT_ACCESS_SECRET: accessSecret,
+          JWT_REFRESH_SECRET: refreshSecret,
+        }),
+      ).toContain('UPLOAD_BASE_URL');
+    });
+
+    it('should not require UPLOAD_BASE_URL in production with the s3 driver, but require S3_BUCKET', () => {
+      const keys = errorKeys({
+        NODE_ENV: AppEnv.Production,
+        STORAGE_DRIVER: 's3',
+        JWT_ACCESS_SECRET: accessSecret,
+        JWT_REFRESH_SECRET: refreshSecret,
+      });
+
+      expect(keys).not.toContain('UPLOAD_BASE_URL');
+      expect(keys).toContain('S3_BUCKET');
     });
   });
 });

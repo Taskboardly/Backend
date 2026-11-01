@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
@@ -16,7 +16,15 @@ export type UploadInput = {
   filename: string;
   mimeType: string;
   buffer: Buffer;
+  /**
+   * Thư mục trong storage. `avatar` nằm riêng (`avatars/`) vì được <img> nạp
+   * thẳng → trên S3 chỉ prefix này cần public; `attachment` (mặc định, prefix
+   * S3_KEY_PREFIX) có thể để private, tải qua endpoint có kiểm quyền.
+   */
+  kind?: 'avatar' | 'attachment';
 };
+
+const AVATAR_PREFIX = 'avatars';
 
 export type AccessTargetOptions = {
   mimeType?: string;
@@ -30,8 +38,12 @@ export type UploadResult = {
   url: string;
 };
 
-/** URL tuyệt đối (avatar Google, dữ liệu cũ) → giữ nguyên, không ghép base. */
-const ABSOLUTE_URL = /^https?:\/\//i;
+/**
+ * URL tuyệt đối duy nhất được trả nguyên: ảnh hồ sơ Google (ghi khi đăng nhập
+ * Google). Mọi giá trị khác đều coi là key — tránh lưu/trả link ngoài tuỳ ý
+ * (tracking pixel) nếu sau này có đường ghi avatar lọt validation.
+ */
+const GOOGLE_PICTURE_URL = /^https:\/\/[a-z0-9.-]+\.googleusercontent\.com\//i;
 
 export type AccessTarget =
   | { type: 'redirect'; url: string }
@@ -57,11 +69,13 @@ export class StorageService {
 
   // Local driver
   private readonly uploadDir: string;
-  private readonly localBaseUrl: string;
 
   // S3 driver
   private readonly s3Options: S3Options;
   private s3Client?: S3Client;
+
+  /** Base URL công khai của driver đang chạy — tính một lần, ghép với key. */
+  private readonly publicBase: string;
 
   constructor(private readonly configService: ConfigService) {
     this.driver = this.configService.get<StorageDriver>(
@@ -73,10 +87,6 @@ export class StorageService {
       'storage.uploadDir',
       'uploads',
     );
-    this.localBaseUrl = this.configService
-      .get<string>('storage.uploadBaseUrl', '/uploads')
-      .replace(/\/+$/, '');
-
     this.s3Options = this.configService.get<S3Options>('storage.s3', {
       region: 'ap-southeast-1',
       bucket: '',
@@ -85,70 +95,74 @@ export class StorageService {
       forcePathStyle: false,
       keyPrefix: 'attachments',
     });
+
+    this.publicBase =
+      this.driver === 's3'
+        ? this.getS3PublicBase()
+        : this.configService
+            .getOrThrow<string>('storage.uploadBaseUrl')
+            .replace(/\/+$/, '');
   }
 
   async upload(input: UploadInput): Promise<UploadResult> {
     // Đuôi theo mimetype đã qua allow-list, KHÔNG theo tên gốc client gửi
     // (`x.html` khai image/png sẽ thành `<uuid>.png`, không phải `.html`).
     const ext = resolveStoredExtension(input.mimeType);
+    // Key giống nhau ở cả hai driver (`avatars/<uuid>.png`, `attachments/<uuid>.png`)
+    // để chuyển local → S3 chỉ cần copy thư mục uploads lên bucket, không sửa DB.
+    const prefix =
+      input.kind === 'avatar' ? AVATAR_PREFIX : this.s3Options.keyPrefix;
     const filename = `${randomUUID()}${ext}`;
+    const key = prefix ? `${prefix}/${filename}` : filename;
 
     if (this.driver === 's3') {
-      return this.uploadToS3(filename, input);
+      return this.uploadToS3(key, input);
     }
 
-    return this.uploadToLocal(filename, input);
+    return this.uploadToLocal(key, input);
   }
 
   private async uploadToLocal(
-    filename: string,
+    key: string,
     input: UploadInput,
   ): Promise<UploadResult> {
-    await mkdir(this.uploadDir, { recursive: true });
-    await writeFile(join(this.uploadDir, filename), input.buffer);
+    const absolutePath = join(this.uploadDir, key);
+    await mkdir(dirname(absolutePath), { recursive: true });
+    await writeFile(absolutePath, input.buffer);
 
-    return {
-      key: filename,
-      url: this.toPublicUrl(filename)!,
-    };
+    return { key, url: this.toPublicUrl(key)! };
   }
 
   /**
-   * Ghép URL công khai từ key lưu trong DB. DB chỉ giữ key để đổi domain /
-   * CDN / driver (local → S3) chỉ cần đổi env (UPLOAD_BASE_URL, S3_PUBLIC_URL),
-   * không phải sửa dữ liệu. Giá trị đã là URL tuyệt đối (avatar Google) thì
-   * trả nguyên.
+   * Ghép URL công khai từ key lưu trong DB. DB chỉ giữ key nên đổi domain /
+   * CDN chỉ cần đổi env (UPLOAD_BASE_URL hoặc S3_PUBLIC_URL). Đổi driver
+   * local → S3 thì copy nguyên thư mục uploads lên bucket (key trùng nhau).
+   * Ảnh Google (URL tuyệt đối) trả nguyên; URL tuyệt đối khác → null.
    */
   toPublicUrl(key: string | null | undefined): string | null {
     if (!key) return null;
-    if (ABSOLUTE_URL.test(key)) return key;
+    if (GOOGLE_PICTURE_URL.test(key)) return key;
+    if (/^[a-z][a-z0-9+.-]*:/i.test(key)) return null;
 
-    const cleanKey = key.replace(/^\/+/, '');
-    const base =
-      this.driver === 's3' ? this.getS3PublicBase() : this.localBaseUrl;
-    return `${base}/${cleanKey}`;
+    return `${this.publicBase}/${key.replace(/^\/+/, '')}`;
   }
 
   /** Bản sao của `user` với `avatar` đã ghép thành URL — dùng ở tầng response. */
-  withAvatarUrl<T extends { avatar: string | null }>(user: T): T;
-  withAvatarUrl<T extends { avatar: string | null }>(user: T | null): T | null;
-  withAvatarUrl<T extends { avatar: string | null }>(user: T | null): T | null {
-    if (!user) return null;
+  withAvatarUrl<T extends { avatar: string | null } | null>(user: T): T {
+    if (!user) return user;
     return { ...user, avatar: this.toPublicUrl(user.avatar) };
   }
 
   private async uploadToS3(
-    filename: string,
+    key: string,
     input: UploadInput,
   ): Promise<UploadResult> {
-    const { bucket, keyPrefix } = this.s3Options;
+    const { bucket } = this.s3Options;
     if (!bucket) {
       throw new Error(
         'S3 bucket is not configured. Set S3_BUCKET (and S3 credentials) in the environment.',
       );
     }
-
-    const key = keyPrefix ? `${keyPrefix}/${filename}` : filename;
 
     await this.getS3Client().send(
       new PutObjectCommand({
@@ -159,10 +173,7 @@ export class StorageService {
       }),
     );
 
-    return {
-      key,
-      url: this.toPublicUrl(key)!,
-    };
+    return { key, url: this.toPublicUrl(key)! };
   }
 
   /**

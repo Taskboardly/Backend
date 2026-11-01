@@ -14,7 +14,10 @@ import {
 } from './repositories/notifications.repository';
 import { makeNotificationRecord } from '../../../test/factories/notification.factory';
 import { StorageService } from '@shared/storage/storage.service';
-import { mockStorageService } from '../../../test/factories/storage.factory';
+import {
+  mockStorageService,
+  publicFileUrl,
+} from '../../../test/factories/storage.factory';
 
 describe('NotificationsService', () => {
   let service: NotificationsService;
@@ -241,7 +244,7 @@ describe('NotificationsService', () => {
 
       expect(publisher.publishNew.mock.calls[0][1]).toEqual(
         expect.objectContaining({
-          actor: { id: 1, displayName: 'User', avatar: 'a.png' },
+          actor: { id: 1, displayName: 'User', avatar: publicFileUrl('a.png') },
           readAt: '2026-02-03T05:00:00.000Z',
         }),
       );

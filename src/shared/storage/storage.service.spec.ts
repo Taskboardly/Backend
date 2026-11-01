@@ -30,8 +30,14 @@ const makeService = (config: StorageConfig = {}): StorageService => {
       ...config.s3,
     },
   };
+  const get = (key: string, fallback?: unknown) => values[key] ?? fallback;
   const configService = {
-    get: jest.fn((key: string, fallback?: unknown) => values[key] ?? fallback),
+    get: jest.fn(get),
+    getOrThrow: jest.fn((key: string) => {
+      const value = get(key);
+      if (value === undefined) throw new Error(`missing ${key}`);
+      return value;
+    }),
   } as unknown as ConfigService;
 
   return new StorageService(configService);
@@ -46,14 +52,20 @@ describe('StorageService.toPublicUrl', () => {
     expect(service.toPublicUrl('')).toBeNull();
   });
 
-  it('keeps an absolute URL untouched (Google avatar, legacy data)', () => {
+  it('keeps a Google profile picture untouched', () => {
     const service = makeService();
     const google = 'https://lh3.googleusercontent.com/a/photo=s96-c';
 
     expect(service.toPublicUrl(google)).toBe(google);
-    expect(service.toPublicUrl('HTTP://cdn.example.com/x.png')).toBe(
-      'HTTP://cdn.example.com/x.png',
-    );
+  });
+
+  it('drops any other absolute URL instead of serving it (no tracking pixels)', () => {
+    const service = makeService();
+
+    expect(service.toPublicUrl('https://evil.example/pixel.gif')).toBeNull();
+    expect(service.toPublicUrl('HTTP://cdn.example.com/x.png')).toBeNull();
+    expect(service.toPublicUrl('javascript:alert(1)')).toBeNull();
+    expect(service.toPublicUrl('data:image/png;base64,AAAA')).toBeNull();
   });
 
   it('joins the local base url with the key, ignoring trailing/leading slashes', () => {
