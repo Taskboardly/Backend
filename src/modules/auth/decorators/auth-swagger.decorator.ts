@@ -111,10 +111,12 @@ export function ApiVerifyAccountDocs() {
   return applyDecorators(
     ApiOperation({
       summary: 'Verify account',
-      description: 'Activate a registered account using email and token.',
+      description:
+        'Activate a registered account using email and token, then sign the user in: ' +
+        'set the refresh-token cookie and return the user with an access token.',
     }),
-    ApiItemResponse(AuthUserResponseDto, {
-      description: 'Account verified successfully.',
+    ApiItemResponse(LoginResponseDto, {
+      description: 'Account verified and signed in.',
     }),
     ApiBadRequestResponse({
       description: 'Invalid verify-account payload.',

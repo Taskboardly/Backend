@@ -121,8 +121,16 @@ export class AuthController {
   @RateLimit(5)
   @HttpCode(HttpStatus.OK)
   @Post('verify-account')
-  verifyAccount(@Body() dto: VerifyAccountDto) {
-    return this.authService.verifyAccount(dto);
+  async verifyAccount(
+    @Body() dto: VerifyAccountDto,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    // Xác minh xong là có phiên luôn: set cookie như login để FE vào thẳng dashboard.
+    const result = await this.authService.verifyAccount(dto);
+
+    this.setAuthCookies(response, result);
+
+    return omitRefreshToken(result);
   }
 
   @ApiForgotPasswordDocs()
