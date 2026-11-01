@@ -313,8 +313,8 @@ model Comment {
 model Attachment {
   id               Int       @id @default(autoincrement())
   fileName         String    @map("file_name")
+  /// Key trong storage; URL công khai ghép lúc trả response (StorageService).
   fileKey          String    @map("file_key")
-  fileUrl          String    @map("file_url")
   mimeType         String    @map("mime_type")
   fileSize         Int       @map("file_size")
   cardId           Int?      @map("card_id")

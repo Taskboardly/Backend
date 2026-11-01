@@ -16,6 +16,8 @@ import { InvitationsRepository } from './repositories/invitations.repository';
 import { makeJwtPayload } from '../../../test/factories/jwt-payload.factory';
 import { makeInvitationRecord } from '../../../test/factories/invitation.factory';
 import { makeUserEntity } from '../../../test/factories/user.factory';
+import { StorageService } from '@shared/storage/storage.service';
+import { mockStorageService } from '../../../test/factories/storage.factory';
 
 describe('InvitationsService', () => {
   let service: InvitationsService;
@@ -27,6 +29,7 @@ describe('InvitationsService', () => {
   let configService: MockProxy<ConfigService>;
   let emailProvider: MockProxy<EmailProvider>;
   let eventEmitter: MockProxy<EventEmitter2>;
+  let storageService: MockProxy<StorageService>;
 
   const board = { id: 1, title: 'Taskboardly Board', boardCode: 'BLB' };
   const inviter = makeUserEntity({
@@ -41,6 +44,7 @@ describe('InvitationsService', () => {
     boardsService = mock<BoardsService>();
     boardAccessService = mock<BoardAccessService>();
     usersService = mock<UsersService>();
+    storageService = mockStorageService();
     configService = mock<ConfigService>();
     emailProvider = mock<EmailProvider>();
     eventEmitter = mock<EventEmitter2>();
@@ -55,6 +59,7 @@ describe('InvitationsService', () => {
       configService,
       emailProvider,
       eventEmitter,
+      storageService,
     );
 
     configService.getOrThrow.mockReturnValue('https://frontend.example.com');

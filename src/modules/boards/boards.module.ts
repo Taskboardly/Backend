@@ -5,9 +5,10 @@ import { BoardsController } from './boards.controller';
 import { BoardsService } from './boards.service';
 import { BoardRolesGuard } from './guards/board-roles.guard';
 import { BoardsRepository } from './repositories/boards.repository';
+import { StorageModule } from '@shared/storage/storage.module';
 
 @Module({
-  imports: [BoardMembersModule],
+  imports: [BoardMembersModule, StorageModule],
   controllers: [BoardsController],
   providers: [
     BoardsService,

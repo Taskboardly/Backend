@@ -7,7 +7,8 @@ export class AttachmentResponseDto {
   @ApiProperty({ example: 'screenshot.png' })
   fileName: string;
 
-  @ApiProperty({ example: 'http://localhost:8017/uploads/uuid.png' })
+  /** Link qua endpoint download có kiểm tra quyền, không phải URL storage. */
+  @ApiProperty({ example: 'http://localhost:8017/v1/attachments/1/download' })
   fileUrl: string;
 
   @ApiProperty({ example: 'image/png' })

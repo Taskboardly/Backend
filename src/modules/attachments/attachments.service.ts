@@ -46,7 +46,7 @@ export class AttachmentsService {
     const prepared: UploadedAttachmentData[] = [];
     for (const file of files) {
       if (!file.buffer) continue;
-      const { key, url } = await this.storageService.upload({
+      const { key } = await this.storageService.upload({
         filename: file.originalname,
         mimeType: file.mimetype,
         buffer: file.buffer,
@@ -54,7 +54,6 @@ export class AttachmentsService {
       prepared.push({
         fileName: file.originalname,
         fileKey: key,
-        fileUrl: url,
         mimeType: file.mimetype,
         fileSize: file.size,
         uploadedByUserId: userId,
@@ -106,8 +105,7 @@ export class AttachmentsService {
   /**
    * Kiểm tra quyền (phải là thành viên board chứa comment/card sở hữu
    * attachment) rồi trả thông tin để controller stream/redirect file.
-   * Response của attachment chỉ trả URL route này, không trả fileKey/fileUrl
-   * thật. Lưu ý: với driver local, file vẫn nằm trong thư mục được serve tĩnh
+   * Response của attachment chỉ trả URL route này, không trả fileKey thật. Lưu ý: với driver local, file vẫn nằm trong thư mục được serve tĩnh
    * ở `/uploads` (dùng cho avatar), nên ai biết đúng key UUIDv4 vẫn tải được
    * không qua kiểm quyền — chấp nhận vì key không đoán được.
    */

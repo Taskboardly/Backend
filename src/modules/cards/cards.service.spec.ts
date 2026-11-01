@@ -19,6 +19,8 @@ import {
   makeCardUser,
 } from '../../../test/factories/card.factory';
 import { makeJwtPayload } from '../../../test/factories/jwt-payload.factory';
+import { StorageService } from '@shared/storage/storage.service';
+import { mockStorageService } from '../../../test/factories/storage.factory';
 
 describe('CardsService', () => {
   let service: CardsService;
@@ -29,6 +31,7 @@ describe('CardsService', () => {
   let attachmentsService: MockProxy<AttachmentsService>;
   let cardHistoryService: MockProxy<CardHistoryService>;
   let eventEmitter: MockProxy<EventEmitter2>;
+  let storageService: MockProxy<StorageService>;
 
   const user = makeJwtPayload({ userId: 42 });
 
@@ -39,6 +42,7 @@ describe('CardsService', () => {
     versionsService = mock<VersionsService>();
     attachmentsService = mock<AttachmentsService>();
     cardHistoryService = mock<CardHistoryService>();
+    storageService = mockStorageService();
     cardHistoryService.recordCardUpdate.mockResolvedValue([]);
     eventEmitter = mock<EventEmitter2>();
     eventEmitter.emit.mockReturnValue(true);
@@ -60,6 +64,7 @@ describe('CardsService', () => {
       attachmentsService,
       cardHistoryService,
       eventEmitter,
+      storageService,
     );
   });
 

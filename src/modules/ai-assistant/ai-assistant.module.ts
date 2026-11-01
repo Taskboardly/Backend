@@ -6,13 +6,14 @@ import { AiConversationsService } from './ai-conversations.service';
 import { AiBoardContextService } from './board-context.service';
 import { ClaudeProvider } from './llm/claude.provider';
 import { LlmProvider } from './llm/llm-provider.interface';
+import { StorageModule } from '@shared/storage/storage.module';
 
 /**
  * Agent chạy ở BE. `LlmProvider` là adapter: hiện chỉ có ClaudeProvider,
  * muốn thêm provider khác thì viết class mới và đổi `useClass` theo env.
  */
 @Module({
-  imports: [BoardsModule],
+  imports: [BoardsModule, StorageModule],
   controllers: [AiChatController],
   providers: [
     AiChatService,

@@ -24,6 +24,7 @@ import {
   CommentResponseDto,
   DeleteCommentResponseDto,
 } from './dto/comment-response.dto';
+import { StorageService } from '@shared/storage/storage.service';
 import { CommentsRepository } from './repositories/comments.repository';
 import { buildCommentExcerpt, parseMentionedUserCodes } from './comments.utils';
 
@@ -38,6 +39,7 @@ export class CommentsService {
     private readonly cardsService: CardsService,
     private readonly attachmentsService: AttachmentsService,
     private readonly eventEmitter: EventEmitter2,
+    private readonly storageService: StorageService,
   ) {}
 
   async create(
@@ -187,7 +189,7 @@ export class CommentsService {
         id: comment.user.id,
         email: comment.user.email,
         displayName: comment.user.displayName,
-        avatar: comment.user.avatar,
+        avatar: this.storageService.toPublicUrl(comment.user.avatar),
       },
       attachments: comment.attachments.map((attachment) =>
         this.attachmentsService.toResponse(attachment),

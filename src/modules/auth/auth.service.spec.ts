@@ -19,6 +19,8 @@ import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
 import { makeUserEntity } from '../../../test/factories/user.factory';
 import { makeJwtPayload } from '../../../test/factories/jwt-payload.factory';
+import { StorageService } from '@shared/storage/storage.service';
+import { mockStorageService } from '../../../test/factories/storage.factory';
 
 describe('AuthService', () => {
   let service: AuthService;
@@ -30,6 +32,7 @@ describe('AuthService', () => {
   let emailProvider: MockProxy<EmailProvider>;
   let eventEmitter: MockProxy<EventEmitter2>;
   let googleAuthService: MockProxy<GoogleAuthService>;
+  let storageService: MockProxy<StorageService>;
 
   beforeEach(() => {
     usersService = mock<UsersService>();
@@ -41,6 +44,7 @@ describe('AuthService', () => {
     eventEmitter = mock<EventEmitter2>();
     eventEmitter.emit.mockReturnValue(true);
     googleAuthService = mock<GoogleAuthService>();
+    storageService = mockStorageService();
 
     service = new AuthService(
       usersService,
@@ -51,6 +55,7 @@ describe('AuthService', () => {
       emailProvider,
       eventEmitter,
       googleAuthService,
+      storageService,
     );
 
     // url.util reads from ConfigService; stub to deterministic strings so we

@@ -3,6 +3,7 @@ import { BoardMemberRole, Prisma } from '@prisma/client';
 import { PrismaService } from '@database/prisma/prisma.service';
 import { BusinessException } from '@common/exceptions/business.exception';
 import { ErrorCode } from '@common/exceptions/error-code';
+import { StorageService } from '@shared/storage/storage.service';
 import { AiCardSummary } from './ai-stream-event';
 
 export type AiBoardColumn = {
@@ -72,7 +73,10 @@ export const toIsoDate = (value: Date | null | undefined): string | null =>
 
 @Injectable()
 export class AiBoardContextService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly storageService: StorageService,
+  ) {}
 
   async load(boardId: number): Promise<AiBoardContext> {
     const board = await this.prisma.board.findFirst({
@@ -172,7 +176,7 @@ export class AiBoardContextService {
         ? {
             id: card.assignee.id,
             displayName: card.assignee.displayName,
-            avatar: card.assignee.avatar,
+            avatar: this.storageService.toPublicUrl(card.assignee.avatar),
           }
         : null,
       issueType: card.issueType

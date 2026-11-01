@@ -13,6 +13,7 @@ import { GoogleAuthService } from './google-auth.service';
 import { RefreshTokenRepository } from './repositories/refresh-token.repository';
 import { JwtStrategy } from './strategies/jwt.strategy';
 import { TokenService } from './token.service';
+import { StorageModule } from '@shared/storage/storage.module';
 
 @Module({
   imports: [
@@ -20,6 +21,7 @@ import { TokenService } from './token.service';
     JwtModule.register({}),
     UsersModule,
     InvitationsModule,
+    StorageModule,
   ],
   controllers: [AuthController],
   providers: [

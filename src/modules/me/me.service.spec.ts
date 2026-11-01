@@ -12,6 +12,7 @@ import { UpdateProfileDto } from './dto/update-profile.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { makeJwtPayload } from '../../../test/factories/jwt-payload.factory';
 import { makeUserEntity } from '../../../test/factories/user.factory';
+import { mockStorageService } from '../../../test/factories/storage.factory';
 
 describe('MeService', () => {
   let service: MeService;
@@ -21,7 +22,7 @@ describe('MeService', () => {
 
   beforeEach(() => {
     usersService = mock<UsersService>();
-    storageService = mock<StorageService>();
+    storageService = mockStorageService();
     eventEmitter = mock<EventEmitter2>();
     eventEmitter.emit.mockReturnValue(true);
     service = new MeService(usersService, storageService, eventEmitter);
@@ -64,7 +65,6 @@ describe('MeService', () => {
       const user = makeJwtPayload({ userId: 7 });
       const dto: UpdateProfileDto = {
         displayName: 'John Doe',
-        avatar: 'https://example.com/avatar.png',
         phone: '0901234567',
       };
       usersService.updateProfile.mockResolvedValue(
@@ -128,7 +128,7 @@ describe('MeService', () => {
   });
 
   describe('uploadAvatar', () => {
-    it('should upload the file to storage then update the user avatar with the resulting url', async () => {
+    it('should upload the file to storage, store only the key and return the avatar as a public url', async () => {
       const user = makeJwtPayload({ userId: 7 });
       const file = {
         originalname: 'avatar.png',
@@ -140,10 +140,14 @@ describe('MeService', () => {
         url: 'https://storage.example.com/avatar-key.png',
       });
       usersService.updateProfile.mockResolvedValue(
-        makeUserEntity({
-          id: 7,
-          avatar: 'https://storage.example.com/avatar-key.png',
-        }),
+        makeUserEntity({ id: 7, avatar: 'avatar-key.png' }),
+      );
+      storageService.withAvatarUrl.mockImplementation(
+        (entity) =>
+          ({
+            ...entity,
+            avatar: 'https://storage.example.com/avatar-key.png',
+          }) as never,
       );
 
       const result = await service.uploadAvatar(user, file);
@@ -154,7 +158,7 @@ describe('MeService', () => {
         buffer: file.buffer,
       });
       expect(usersService.updateProfile).toHaveBeenCalledWith(7, {
-        avatar: 'https://storage.example.com/avatar-key.png',
+        avatar: 'avatar-key.png',
       });
       expect(result).toBeInstanceOf(MeProfileDto);
       expect(result).toEqual(

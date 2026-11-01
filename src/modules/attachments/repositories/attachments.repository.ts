@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '@database/prisma/prisma.service';
 
-// `fileUrl`/`fileKey` không được chọn ở đây: response luôn trả link qua endpoint
+// `fileKey` không được chọn ở đây: response luôn trả link qua endpoint
 // download có kiểm tra quyền, không lộ URL storage thật (xem AttachmentsService).
 export const attachmentSelect = {
   id: true,
@@ -13,8 +13,8 @@ export const attachmentSelect = {
 
 export type UploadedAttachmentData = {
   fileName: string;
+  /** Key trong storage (local: `<uuid>.ext`; S3: `attachments/<uuid>.ext`). Không lưu URL. */
   fileKey: string;
-  fileUrl: string;
   mimeType: string;
   fileSize: number;
   uploadedByUserId?: number;

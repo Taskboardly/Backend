@@ -24,6 +24,7 @@ import {
   NOTIFICATION_PUBLISHER,
   NotificationPublisher,
 } from './ports/notification-publisher.port';
+import { StorageService } from '@shared/storage/storage.service';
 import { NotificationPreferencesRepository } from './repositories/notification-preferences.repository';
 import {
   CreateNotificationRow,
@@ -57,6 +58,7 @@ export class NotificationsService {
     private readonly publisher: NotificationPublisher,
     @Inject(EMAIL_NOTIFIER)
     private readonly emailNotifier: EmailNotifier,
+    private readonly storageService: StorageService,
   ) {}
 
   /**
@@ -248,7 +250,7 @@ export class NotificationsService {
         ? {
             id: record.actor.id,
             displayName: record.actor.displayName,
-            avatar: record.actor.avatar,
+            avatar: this.storageService.toPublicUrl(record.actor.avatar),
           }
         : null,
       boardId: record.boardId,

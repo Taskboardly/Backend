@@ -13,6 +13,8 @@ import {
   NotificationsRepository,
 } from './repositories/notifications.repository';
 import { makeNotificationRecord } from '../../../test/factories/notification.factory';
+import { StorageService } from '@shared/storage/storage.service';
+import { mockStorageService } from '../../../test/factories/storage.factory';
 
 describe('NotificationsService', () => {
   let service: NotificationsService;
@@ -20,6 +22,7 @@ describe('NotificationsService', () => {
   let preferencesRepository: MockProxy<NotificationPreferencesRepository>;
   let publisher: MockProxy<NotificationPublisher>;
   let emailNotifier: MockProxy<EmailNotifier>;
+  let storageService: MockProxy<StorageService>;
   let errorSpy: jest.SpyInstance;
 
   const payload = {
@@ -44,6 +47,7 @@ describe('NotificationsService', () => {
     preferencesRepository = mock<NotificationPreferencesRepository>();
     publisher = mock<NotificationPublisher>();
     emailNotifier = mock<EmailNotifier>();
+    storageService = mockStorageService();
     preferencesRepository.findForUsers.mockResolvedValue([]);
     notificationsRepository.countUnread.mockResolvedValue(3);
     notificationsRepository.createManyAndReturn.mockImplementation(
@@ -69,6 +73,7 @@ describe('NotificationsService', () => {
       preferencesRepository,
       publisher,
       emailNotifier,
+      storageService,
     );
   });
 

@@ -19,6 +19,7 @@ import { UserEntity } from '@modules/users/entities/user.entity';
 import { UserResponseDto } from '@modules/users/dto/user-response.dto';
 import { InvitationsService } from '@modules/invitations/invitations.service';
 import { UsersService } from '@modules/users/users.service';
+import { StorageService } from '@shared/storage/storage.service';
 import {
   NOTIFICATION_EVENTS,
   emitNotificationEvent,
@@ -88,6 +89,7 @@ export class AuthService {
     private readonly emailProvider: EmailProvider,
     private readonly eventEmitter: EventEmitter2,
     private readonly googleAuthService: GoogleAuthService,
+    private readonly storageService: StorageService,
   ) {}
 
   async register(dto: RegisterDto): Promise<UserResponse> {
@@ -109,7 +111,7 @@ export class AuthService {
 
     await this.sendVerificationEmail(newUser);
 
-    return this.toUserResponse(new UserResponseDto(newUser));
+    return this.toUserResponse(this.toUserDto(newUser));
   }
 
   async login(dto: LoginDto): Promise<LoginResponse> {
@@ -379,7 +381,7 @@ export class AuthService {
       );
     }
 
-    return this.toUserResponse(new UserResponseDto(user));
+    return this.toUserResponse(this.toUserDto(user));
   }
 
   /**
@@ -413,7 +415,7 @@ export class AuthService {
 
   private toPendingVerificationResponse(user: UserEntity): GoogleLoginResponse {
     return {
-      ...this.toUserResponse(new UserResponseDto(user)),
+      ...this.toUserResponse(this.toUserDto(user)),
       status: GoogleAuthStatus.PENDING_VERIFICATION,
     };
   }
@@ -477,8 +479,10 @@ export class AuthService {
   private async buildLoginResponse(
     user: UserEntity | UserResponseDto,
   ): Promise<LoginResponse> {
+    // UserResponseDto (từ UsersService.verifyAccount) đã map avatar → URL;
+    // entity thô thì map ở đây, không map hai lần.
     const userDto =
-      user instanceof UserResponseDto ? user : new UserResponseDto(user);
+      user instanceof UserResponseDto ? user : this.toUserDto(user);
     const jwtPayload = this.toPayload(userDto);
     const [accessToken, refreshToken] = await Promise.all([
       this.tokenService.signAccessToken(jwtPayload),
@@ -513,6 +517,11 @@ export class AuthService {
       userId: user.id,
       email: user.email,
     };
+  }
+
+  /** Entity → DTO, avatar lưu DB là key nên ghép URL tại đây. */
+  private toUserDto(user: UserEntity): UserResponseDto {
+    return new UserResponseDto(this.storageService.withAvatarUrl(user));
   }
 
   private toUserResponse(user: UserResponseDto): UserResponse {

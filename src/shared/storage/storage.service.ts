@@ -24,9 +24,14 @@ export type AccessTargetOptions = {
 };
 
 export type UploadResult = {
+  /** Key lưu DB (local: `<uuid>.png`; S3: `attachments/<uuid>.png`). */
   key: string;
+  /** URL công khai ghép từ key — tiện cho caller, KHÔNG lưu DB. */
   url: string;
 };
+
+/** URL tuyệt đối (avatar Google, dữ liệu cũ) → giữ nguyên, không ghép base. */
+const ABSOLUTE_URL = /^https?:\/\//i;
 
 export type AccessTarget =
   | { type: 'redirect'; url: string }
@@ -104,8 +109,32 @@ export class StorageService {
 
     return {
       key: filename,
-      url: `${this.localBaseUrl}/${filename}`,
+      url: this.toPublicUrl(filename)!,
     };
+  }
+
+  /**
+   * Ghép URL công khai từ key lưu trong DB. DB chỉ giữ key để đổi domain /
+   * CDN / driver (local → S3) chỉ cần đổi env (UPLOAD_BASE_URL, S3_PUBLIC_URL),
+   * không phải sửa dữ liệu. Giá trị đã là URL tuyệt đối (avatar Google) thì
+   * trả nguyên.
+   */
+  toPublicUrl(key: string | null | undefined): string | null {
+    if (!key) return null;
+    if (ABSOLUTE_URL.test(key)) return key;
+
+    const cleanKey = key.replace(/^\/+/, '');
+    const base =
+      this.driver === 's3' ? this.getS3PublicBase() : this.localBaseUrl;
+    return `${base}/${cleanKey}`;
+  }
+
+  /** Bản sao của `user` với `avatar` đã ghép thành URL — dùng ở tầng response. */
+  withAvatarUrl<T extends { avatar: string | null }>(user: T): T;
+  withAvatarUrl<T extends { avatar: string | null }>(user: T | null): T | null;
+  withAvatarUrl<T extends { avatar: string | null }>(user: T | null): T | null {
+    if (!user) return null;
+    return { ...user, avatar: this.toPublicUrl(user.avatar) };
   }
 
   private async uploadToS3(
@@ -132,7 +161,7 @@ export class StorageService {
 
     return {
       key,
-      url: this.buildS3Url(key),
+      url: this.toPublicUrl(key)!,
     };
   }
 
@@ -193,19 +222,19 @@ export class StorageService {
     return this.s3Client;
   }
 
-  private buildS3Url(key: string): string {
+  private getS3PublicBase(): string {
     const { publicUrl, endpoint, forcePathStyle, bucket, region } =
       this.s3Options;
 
     if (publicUrl) {
-      return `${publicUrl.replace(/\/+$/, '')}/${key}`;
+      return publicUrl.replace(/\/+$/, '');
     }
 
     if (endpoint) {
       const base = endpoint.replace(/\/+$/, '');
-      return forcePathStyle ? `${base}/${bucket}/${key}` : `${base}/${key}`;
+      return forcePathStyle ? `${base}/${bucket}` : base;
     }
 
-    return `https://${bucket}.s3.${region}.amazonaws.com/${key}`;
+    return `https://${bucket}.s3.${region}.amazonaws.com`;
   }
 }
