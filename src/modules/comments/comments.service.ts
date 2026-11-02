@@ -89,7 +89,7 @@ export class CommentsService {
       },
     );
 
-    return this.toResponse(comment);
+    return this.toResponse(comment, user.userId);
   }
 
   async findByCard(
@@ -102,7 +102,9 @@ export class CommentsService {
 
     return {
       total: result.total,
-      items: result.items.map((comment) => this.toResponse(comment)),
+      items: result.items.map((comment) =>
+        this.toResponse(comment, user.userId),
+      ),
     };
   }
 
@@ -152,7 +154,7 @@ export class CommentsService {
       throw new NotFoundException('Comment not found');
     }
 
-    return this.toResponse(updated);
+    return this.toResponse(updated, user.userId);
   }
 
   async remove(
@@ -179,7 +181,10 @@ export class CommentsService {
     }
   }
 
-  private toResponse(comment: CommentRecord): CommentResponseDto {
+  private toResponse(
+    comment: CommentRecord,
+    viewerUserId: number,
+  ): CommentResponseDto {
     return {
       id: comment.id,
       cardId: comment.cardId,
@@ -192,7 +197,7 @@ export class CommentsService {
         avatar: this.storageService.toPublicUrl(comment.user.avatar),
       },
       attachments: comment.attachments.map((attachment) =>
-        this.attachmentsService.toResponse(attachment),
+        this.attachmentsService.toResponse(attachment, viewerUserId),
       ),
       createdAt: comment.createdAt,
       updatedAt: comment.updatedAt,

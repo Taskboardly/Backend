@@ -1,5 +1,5 @@
 import { ConfigModule } from '@nestjs/config';
-import { storageConfig } from '@config/index';
+import { jwtConfig, storageConfig } from '@config/index';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 import { Test } from '@nestjs/testing';
 import { mockDeep } from 'jest-mock-extended';
@@ -19,7 +19,10 @@ describe('AttachmentsModule (wiring)', () => {
   it('should resolve the full DI graph', async () => {
     const moduleRef = await Test.createTestingModule({
       imports: [
-        ConfigModule.forRoot({ isGlobal: true, load: [storageConfig] }),
+        ConfigModule.forRoot({
+          isGlobal: true,
+          load: [jwtConfig, storageConfig],
+        }),
         // Global trong AppModule; test module phải tự import vì các service đã inject EventEmitter2.
         EventEmitterModule.forRoot(NOTIFICATION_EVENT_EMITTER_OPTIONS),
         PrismaModule,

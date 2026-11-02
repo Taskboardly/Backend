@@ -1,27 +1,37 @@
-import { Controller, Get, Param, ParseIntPipe, Res } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Param,
+  ParseIntPipe,
+  Query,
+  Res,
+} from '@nestjs/common';
 import { Response } from 'express';
-import { CurrentUser } from '@common/decorators/current-user.decorator';
+import { Public } from '@common/decorators/public.decorator';
 import { applyUserFileHeaders } from '@common/upload/upload.utils';
-import { JwtPayload } from '@/types/jwt-payload.type';
 import {
   ApiAttachmentsControllerDocs,
   ApiDownloadAttachmentDocs,
 } from './decorators/attachments-swagger.decorator';
 import { AttachmentsService } from './attachments.service';
+import { DownloadLinkQueryDto } from './dto/download-link-query.dto';
 
 @ApiAttachmentsControllerDocs()
 @Controller()
 export class AttachmentsController {
   constructor(private readonly attachmentsService: AttachmentsService) {}
 
+  // Mở bằng <a href>/<img src> nên không có Bearer: xác thực bằng chữ ký
+  // trong link (u/exp/sig) thay cho JwtAuthGuard, rồi vẫn kiểm quyền board.
+  @Public()
   @ApiDownloadAttachmentDocs()
   @Get('attachments/:id/download')
   async download(
-    @CurrentUser() user: JwtPayload,
     @Param('id', ParseIntPipe) id: number,
+    @Query() link: DownloadLinkQueryDto,
     @Res() res: Response,
   ): Promise<void> {
-    const target = await this.attachmentsService.getDownloadTarget(user, id);
+    const target = await this.attachmentsService.getDownloadTarget(id, link);
 
     if (target.type === 'redirect') {
       res.redirect(302, target.url);
