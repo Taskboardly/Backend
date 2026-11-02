@@ -1,6 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { createHmac, timingSafeEqual } from 'node:crypto';
+import { HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { JwtPayload } from '@/types/jwt-payload.type';
+import { BusinessException } from '@common/exceptions/business.exception';
+import { ErrorCode } from '@common/exceptions/error-code';
 import { UploadedFile } from '@common/upload';
 import { BoardAccessService } from '@modules/boards/board-access.service';
 import { StorageService, AccessTarget } from '@shared/storage/storage.service';
@@ -22,14 +24,33 @@ export type DownloadTarget = AccessTarget & {
   mimeType: string;
 };
 
+export type DownloadLink = { u: number; exp: number; sig: string };
+
+/**
+ * Link tải sống 1–2 giờ. Hạn làm tròn theo khung giờ để cùng một file cho
+ * cùng một người có URL ổn định suốt khung đó (trình duyệt cache được ảnh).
+ * FE refetch card/comment (mở lại, focus tab) là nhận link mới.
+ */
+const DOWNLOAD_LINK_WINDOW_SECONDS = 60 * 60;
+
 @Injectable()
 export class AttachmentsService {
+  /** Khoá HMAC riêng cho link tải, dẫn xuất từ JWT access secret (không cần env mới). */
+  private readonly linkKey: Buffer;
+
   constructor(
     private readonly attachmentsRepository: AttachmentsRepository,
     private readonly storageService: StorageService,
     private readonly boardAccessService: BoardAccessService,
     private readonly configService: ConfigService,
-  ) {}
+  ) {
+    this.linkKey = createHmac(
+      'sha256',
+      this.configService.getOrThrow<string>('jwt.accessSecret'),
+    )
+      .update('attachment-download-link:v1')
+      .digest();
+  }
 
   /**
    * Upload file lên storage và trả metadata sẵn sàng để lưu DB.
@@ -66,7 +87,7 @@ export class AttachmentsService {
   async addFilesToComment(
     commentId: number,
     files: UploadedFile[] | undefined,
-    userId?: number,
+    userId: number,
   ): Promise<AttachmentResponseDto[]> {
     const prepared = await this.uploadFiles(files, userId);
     if (prepared.length === 0) return [];
@@ -74,14 +95,14 @@ export class AttachmentsService {
     const created = await this.attachmentsRepository.createMany(
       prepared.map((row) => ({ ...row, commentId })),
     );
-    return created.map((attachment) => this.toResponse(attachment));
+    return created.map((attachment) => this.toResponse(attachment, userId));
   }
 
   /** Thêm file mới vào một ticket đã tồn tại (dùng khi sửa ticket). */
   async addFilesToCard(
     cardId: number,
     files: UploadedFile[] | undefined,
-    userId?: number,
+    userId: number,
   ): Promise<AttachmentResponseDto[]> {
     const prepared = await this.uploadFiles(files, userId);
     if (prepared.length === 0) return [];
@@ -89,7 +110,7 @@ export class AttachmentsService {
     const created = await this.attachmentsRepository.createMany(
       prepared.map((row) => ({ ...row, cardId })),
     );
-    return created.map((attachment) => this.toResponse(attachment));
+    return created.map((attachment) => this.toResponse(attachment, userId));
   }
 
   async removeFromComment(commentId: number, ids?: number[]): Promise<void> {
@@ -103,16 +124,20 @@ export class AttachmentsService {
   }
 
   /**
-   * Kiểm tra quyền (phải là thành viên board chứa comment/card sở hữu
-   * attachment) rồi trả thông tin để controller stream/redirect file.
-   * Response của attachment chỉ trả URL route này, không trả fileKey thật. Lưu ý: với driver local, file vẫn nằm trong thư mục được serve tĩnh
+   * Kiểm chữ ký link tải, rồi kiểm quyền: người được cấp link phải còn là
+   * thành viên board chứa comment/card sở hữu attachment. Trả thông tin để
+   * controller stream/redirect file. Response của attachment chỉ trả URL
+   * route này, không trả fileKey thật.
+   * Lưu ý: với driver local, file vẫn nằm trong thư mục được serve tĩnh
    * ở `/uploads` (dùng cho avatar), nên ai biết đúng key UUIDv4 vẫn tải được
    * không qua kiểm quyền — chấp nhận vì key không đoán được.
    */
   async getDownloadTarget(
-    user: JwtPayload,
     id: number,
+    link: DownloadLink,
   ): Promise<DownloadTarget> {
+    const userId = this.verifyDownloadLink(id, link);
+
     const attachment =
       await this.attachmentsRepository.findActiveWithBoardContext(id);
     if (!attachment) {
@@ -125,7 +150,7 @@ export class AttachmentsService {
       throw new NotFoundException('Attachment not found');
     }
 
-    await this.boardAccessService.ensureMember(boardId, user.userId);
+    await this.boardAccessService.ensureMember(boardId, userId);
 
     const target = await this.storageService.getAccessTarget(
       attachment.fileKey,
@@ -139,23 +164,67 @@ export class AttachmentsService {
     };
   }
 
-  toResponse(attachment: AttachmentRecord): AttachmentResponseDto {
+  /**
+   * `viewerUserId`: người sẽ nhận response — link tải được ký cho người này,
+   * nên phải là user của request, không phải người upload.
+   */
+  toResponse(
+    attachment: AttachmentRecord,
+    viewerUserId: number,
+  ): AttachmentResponseDto {
     return {
       id: attachment.id,
       fileName: attachment.fileName,
-      fileUrl: this.buildDownloadUrl(attachment.id),
+      fileUrl: this.buildDownloadUrl(attachment.id, viewerUserId),
       mimeType: attachment.mimeType,
       fileSize: attachment.fileSize,
     };
   }
 
-  private buildDownloadUrl(id: number): string {
+  /**
+   * `<a href>` / `<img src>` không gửi được header Authorization (access token
+   * chỉ nhận qua Bearer), nên link tự mang danh tính người xem + hạn dùng,
+   * ký HMAC. Không dùng cookie để tránh mở lại CSRF.
+   */
+  private buildDownloadUrl(id: number, userId: number): string {
     const base = this.configService
       .get<string>('app.publicUrl', 'http://localhost:3000')
       .replace(/\/+$/, '');
     const prefix = this.configService
       .get<string>('app.apiPrefix', 'v1')
       .replace(/^\/+|\/+$/g, '');
-    return `${base}/${prefix}/attachments/${id}/download`;
+    const nowSeconds = Math.floor(Date.now() / 1000);
+    const exp =
+      (Math.floor(nowSeconds / DOWNLOAD_LINK_WINDOW_SECONDS) + 2) *
+      DOWNLOAD_LINK_WINDOW_SECONDS;
+    const query = new URLSearchParams({
+      u: String(userId),
+      exp: String(exp),
+      sig: this.signDownloadLink(id, userId, exp),
+    });
+    return `${base}/${prefix}/attachments/${id}/download?${query.toString()}`;
+  }
+
+  /** Trả userId được ký trong link; sai chữ ký hoặc hết hạn → 401. */
+  private verifyDownloadLink(id: number, link: DownloadLink): number {
+    const expected = Buffer.from(this.signDownloadLink(id, link.u, link.exp));
+    const actual = Buffer.from(link.sig);
+    const valid =
+      expected.length === actual.length && timingSafeEqual(expected, actual);
+
+    if (!valid || link.exp * 1000 <= Date.now()) {
+      throw new BusinessException(
+        ErrorCode.INVALID_TOKEN,
+        HttpStatus.UNAUTHORIZED,
+        'Invalid or expired download link. Reload the page to get a new one.',
+      );
+    }
+    return link.u;
+  }
+
+  private signDownloadLink(id: number, userId: number, exp: number): string {
+    return createHmac('sha256', this.linkKey)
+      .update(`${id}.${userId}.${exp}`)
+      .digest('base64url');
   }
 }

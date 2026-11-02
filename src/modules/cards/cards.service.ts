@@ -106,12 +106,12 @@ export class CardsService {
       );
     }
 
-    return this.toCardResponse(card);
+    return this.toCardResponse(card, user.userId);
   }
 
   async findOne(user: JwtPayload, id: number): Promise<CardResponseDto> {
     const card = await this.ensureCardVisibleToUser(user, id);
-    return this.toCardResponse(card);
+    return this.toCardResponse(card, user.userId);
   }
 
   async update(
@@ -171,7 +171,7 @@ export class CardsService {
 
     this.emitCardUpdated(user.userId, card, updated, changedFields);
 
-    return this.toCardResponse(updated);
+    return this.toCardResponse(updated, user.userId);
   }
 
   async findByBoard(
@@ -184,7 +184,7 @@ export class CardsService {
 
     return {
       total: result.total,
-      items: result.items.map((card) => this.toCardResponse(card)),
+      items: result.items.map((card) => this.toCardResponse(card, user.userId)),
     };
   }
 
@@ -496,7 +496,10 @@ export class CardsService {
     });
   }
 
-  private toCardResponse(card: CardRecord): CardResponseDto {
+  private toCardResponse(
+    card: CardRecord,
+    viewerUserId: number,
+  ): CardResponseDto {
     return {
       id: card.id,
       boardId: card.boardId,
@@ -520,7 +523,7 @@ export class CardsService {
       createdBy: this.toUserResponse(card.createdBy),
       position: card.position,
       attachments: card.attachments.map((attachment) =>
-        this.attachmentsService.toResponse(attachment),
+        this.attachmentsService.toResponse(attachment, viewerUserId),
       ),
       createdAt: card.createdAt,
       updatedAt: card.updatedAt,

@@ -1,10 +1,14 @@
 import { mock, MockProxy } from 'jest-mock-extended';
 import { Response } from 'express';
-import { JwtPayload } from '@/types/jwt-payload.type';
 import { AttachmentsController } from './attachments.controller';
 import { AttachmentsService } from './attachments.service';
+import { DownloadLinkQueryDto } from './dto/download-link-query.dto';
 
-const user = { userId: 1 } as JwtPayload;
+const link: DownloadLinkQueryDto = {
+  u: 1,
+  exp: 1793440800,
+  sig: 'x'.repeat(43),
+};
 
 const makeRes = () => {
   const headers: Record<string, string> = {};
@@ -37,7 +41,7 @@ describe('AttachmentsController', () => {
       });
       const { res, raw, headers } = makeRes();
 
-      await controller.download(user, 1, res);
+      await controller.download(1, link, res);
 
       expect(headers['Content-Type']).toBe('image/png');
       expect(headers['X-Content-Type-Options']).toBe('nosniff');
@@ -47,6 +51,7 @@ describe('AttachmentsController', () => {
         'inline; filename="photo.png"',
       );
       expect(raw.sendFile).toHaveBeenCalledWith('/srv/uploads/a.png');
+      expect(service.getDownloadTarget).toHaveBeenCalledWith(1, link);
     });
 
     it('should force SVG to download and sandbox it', async () => {
@@ -58,7 +63,7 @@ describe('AttachmentsController', () => {
       });
       const { res, headers } = makeRes();
 
-      await controller.download(user, 1, res);
+      await controller.download(1, link, res);
 
       expect(headers['Content-Disposition']).toBe(
         'attachment; filename="logo.svg"',
@@ -77,7 +82,7 @@ describe('AttachmentsController', () => {
       });
       const { res, headers } = makeRes();
 
-      await controller.download(user, 1, res);
+      await controller.download(1, link, res);
 
       expect(headers['Content-Disposition']).toBe(
         'inline; filename="spec.pdf"',
@@ -96,7 +101,7 @@ describe('AttachmentsController', () => {
       });
       const { res, raw } = makeRes();
 
-      await controller.download(user, 1, res);
+      await controller.download(1, link, res);
 
       expect(raw.redirect).toHaveBeenCalledWith(
         302,
