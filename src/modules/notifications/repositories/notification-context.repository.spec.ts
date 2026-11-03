@@ -136,7 +136,7 @@ describe('NotificationContextRepository', () => {
           isActive: true,
           deletedAt: null,
         },
-        select: { id: true, userCode: true },
+        select: { id: true, userCode: true, displayName: true },
       });
     });
   });

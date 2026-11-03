@@ -10,6 +10,7 @@ import {
   InvitationAcceptedEvent,
   InvitationCreatedEvent,
   MemberRoleChangedEvent,
+  MENTION_REGEX,
   NOTIFICATION_EVENTS,
 } from './notification-events';
 import { CardNotificationPayload } from './notification-payload.types';
@@ -27,6 +28,17 @@ import {
 
 /** `emit()` của eventemitter2 đồng bộ → `async: true` bắt buộc để không kéo dài request gốc. */
 const ON_EVENT_OPTIONS = { async: true, suppressErrors: true } as const;
+
+interface MentionedRecipients {
+  recipientIds: number[];
+  /** userCode đã chuẩn hóa → displayName, chỉ của người nhận và actor (member board) */
+  namesByCode: ReadonlyMap<string, string>;
+}
+
+const NO_MENTIONED_RECIPIENTS: MentionedRecipients = {
+  recipientIds: [],
+  namesByCode: new Map(),
+};
 
 /**
  * Nhận domain event (phần 02), lấy context, hỏi resolver rồi gọi dispatch.
@@ -235,11 +247,8 @@ export class NotificationsListener {
         `card=${event.cardId} not found or board deleted`,
       );
     }
-    const mentionedUserIds = await this.resolveMentionedRecipients(
-      event,
-      ctx.boardId,
-    );
-    if (mentionedUserIds.length === 0) {
+    const mentioned = await this.resolveMentionedRecipients(event, ctx.boardId);
+    if (mentioned.recipientIds.length === 0) {
       return;
     }
     const actor = await this.context.findActorSnapshot(event.actorUserId);
@@ -249,14 +258,17 @@ export class NotificationsListener {
       boardId: ctx.boardId,
       cardId: ctx.id,
       commentId: event.commentId,
-      candidateUserIds: mentionedUserIds,
+      candidateUserIds: mentioned.recipientIds,
       payload: {
         ...this.cardPayload(
           ctx,
           { cardCode: ctx.cardCode, title: ctx.title },
           actor,
         ),
-        commentExcerpt: event.excerpt,
+        commentExcerpt: this.withMentionNames(
+          event.excerpt,
+          mentioned.namesByCode,
+        ),
       },
     });
   }
@@ -265,13 +277,14 @@ export class NotificationsListener {
    * mentionedUserCodes là danh sách THÔ từ emitter (02): có thể sai, trùng hoa/thường,
    * non-member, tự mention. Chuẩn hóa → lookup user active → rule 1–4 (loại actor,
    * member active của board — không lộ card cho người ngoài board).
+   * Tên chỉ lấy của người nhận + actor nên excerpt không lộ tên người ngoài board.
    */
   private async resolveMentionedRecipients(
     event: CommentCreatedEvent,
     boardId: number,
-  ): Promise<number[]> {
+  ): Promise<MentionedRecipients> {
     if (event.mentionedUserCodes.length === 0) {
-      return [];
+      return NO_MENTIONED_RECIPIENTS;
     }
     try {
       const codes = [
@@ -279,21 +292,47 @@ export class NotificationsListener {
       ].slice(0, MENTION_MAX_PER_COMMENT);
       const users = await this.context.findActiveUsersByUserCodes(codes);
       if (users.length === 0) {
-        return [];
+        return NO_MENTIONED_RECIPIENTS;
       }
-      return await this.resolver.resolveBoardRecipients(
+      const recipientIds = await this.resolver.resolveBoardRecipients(
         boardId,
         event.actorUserId,
         users.map((user) => user.id),
       );
+      const named = new Set([...recipientIds, event.actorUserId]);
+      const namesByCode = new Map<string, string>();
+      for (const user of users) {
+        if (user.userCode && named.has(user.id)) {
+          namesByCode.set(normalizeUserCode(user.userCode), user.displayName);
+        }
+      }
+      return { recipientIds, namesByCode };
     } catch (error) {
       // lỗi lookup mention: không throw ra request gốc, chỉ log
       this.logger.error(
         `resolveMentionedRecipients failed for comment ${event.commentId}`,
         error instanceof Error ? error.stack : String(error),
       );
-      return [];
+      return NO_MENTIONED_RECIPIENTS;
     }
+  }
+
+  /**
+   * Email + thông báo in-app hiện excerpt nguyên văn → "@U-000002" thành "@Tên". Mã không có
+   * trong map (người ngoài board, mã sai, mã bị cắt bởi "…") giữ nguyên. Tên dài hơn mã nên
+   * excerpt có thể vượt COMMENT_EXCERPT_LENGTH một chút.
+   */
+  private withMentionNames(
+    excerpt: string,
+    namesByCode: ReadonlyMap<string, string>,
+  ): string {
+    if (namesByCode.size === 0) {
+      return excerpt;
+    }
+    return excerpt.replace(MENTION_REGEX, (match, code: string) => {
+      const name = namesByCode.get(normalizeUserCode(code));
+      return name ? `@${name}` : match;
+    });
   }
 
   /**

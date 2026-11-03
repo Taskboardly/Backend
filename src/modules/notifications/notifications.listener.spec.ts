@@ -382,8 +382,8 @@ describe('NotificationsListener', () => {
 
     beforeEach(() => {
       context.findActiveUsersByUserCodes.mockResolvedValue([
-        { id: 2, userCode: 'U-000002' },
-        { id: 3, userCode: 'U-000003' },
+        { id: 2, userCode: 'U-000002', displayName: 'Hiếu Nguyễn' },
+        { id: 3, userCode: 'U-000003', displayName: 'Lan' },
       ]);
       resolver.resolveBoardRecipients.mockResolvedValue([2, 3]);
     });
@@ -419,6 +419,31 @@ describe('NotificationsListener', () => {
         candidateUserIds: [2, 3],
         payload: { ...basePayload, commentExcerpt: 'Hello' },
       });
+    });
+
+    it('should replace mention codes in the excerpt with names of recipients and the actor only', async () => {
+      context.findActiveUsersByUserCodes.mockResolvedValue([
+        { id: 1, userCode: 'U-000001', displayName: 'Actor' },
+        { id: 2, userCode: 'U-000002', displayName: 'Hiếu Nguyễn' },
+        { id: 4, userCode: 'U-000004', displayName: 'Outsider' },
+      ]);
+      resolver.resolveBoardRecipients.mockResolvedValue([2]);
+
+      await listener.handleCommentCreated({
+        ...event,
+        excerpt: '@u-000002 ê, @U-000001 và @U-000004 xem @U-999999',
+        mentionedUserCodes: ['u-000002', 'U-000001', 'U-000004', 'U-999999'],
+      });
+
+      expect(notificationsService.dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          candidateUserIds: [2],
+          payload: {
+            ...basePayload,
+            commentExcerpt: '@Hiếu Nguyễn ê, @Actor và @U-000004 xem @U-999999',
+          },
+        }),
+      );
     });
 
     it('should warn and skip when the card or board is gone', async () => {

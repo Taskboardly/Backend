@@ -114,16 +114,16 @@ export class NotificationContextRepository {
     return rows.map((row) => row.id);
   }
 
-  /** Phần 08 dùng cho mention. */
+  /** Phần 08 dùng cho mention; displayName để excerpt hiện tên thay cho mã. */
   findActiveUsersByUserCodes(
     userCodes: string[],
-  ): Promise<{ id: number; userCode: string | null }[]> {
+  ): Promise<{ id: number; userCode: string | null; displayName: string }[]> {
     if (userCodes.length === 0) {
       return Promise.resolve([]);
     }
     return this.prisma.user.findMany({
       where: { userCode: { in: userCodes }, isActive: true, deletedAt: null },
-      select: { id: true, userCode: true },
+      select: { id: true, userCode: true, displayName: true },
     });
   }
 
