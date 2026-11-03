@@ -28,6 +28,17 @@ export const validationSchema = Joi.object({
   NODE_ENV: Joi.string()
     .valid(AppEnv.Development, AppEnv.Production, AppEnv.Test)
     .default(AppEnv.Development),
+  // Nới rate limit cho E2E nhiều worker cùng IP (app.module.ts + @RateLimit).
+  // Cấm ở production: THROTTLE_LIMIT cũng nâng limit riêng của login/register/
+  // forgot-password (5/phút) → đặt ở prod là tắt luôn chống brute-force.
+  THROTTLE_LIMIT: Joi.number()
+    .integer()
+    .min(1)
+    .when('NODE_ENV', { is: AppEnv.Production, then: Joi.forbidden() }),
+  THROTTLE_TTL_MS: Joi.number()
+    .integer()
+    .min(1000)
+    .when('NODE_ENV', { is: AppEnv.Production, then: Joi.forbidden() }),
   APP_NAME: Joi.string().default('nestjs-production-base'),
   PORT: Joi.number().port().default(3000),
   API_PREFIX: Joi.string().default('api/v1'),
