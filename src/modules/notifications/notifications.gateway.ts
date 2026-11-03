@@ -10,6 +10,7 @@ import {
 import type { DisconnectReason, Namespace, Socket } from 'socket.io';
 import { NotificationResponseDto } from './dto/notification-response.dto';
 import {
+  BoardMemberRemovedEvent,
   NOTIFICATION_EVENTS,
   SessionEndReason,
   UserSessionEndedEvent,
@@ -28,6 +29,15 @@ export interface ServerToClientEvents {
   [SOCKET_EVENTS.NEW]: (notification: NotificationResponseDto) => void;
   [SOCKET_EVENTS.UNREAD_COUNT]: (payload: { unreadCount: number }) => void;
   [SOCKET_EVENTS.SESSION]: (payload: { reason: SessionEndReason }) => void;
+  [SOCKET_EVENTS.BOARD_MEMBER_REMOVED]: (
+    payload: BoardMemberRemovedPayload,
+  ) => void;
+}
+
+/** Payload `board.member-removed` tới người bị gỡ; FE đang mở board đó → rời sang /403. */
+export interface BoardMemberRemovedPayload {
+  boardId: number;
+  boardTitle: string;
 }
 type ClientEvents = Record<string, never>;
 
@@ -168,6 +178,38 @@ export class NotificationsGateway
   })
   handleSessionEnded(event: UserSessionEndedEvent): Promise<void> {
     return this.disconnectUser(event.userId, event.reason);
+  }
+
+  /**
+   * Bị gỡ khỏi board: báo thẳng cho người bị gỡ (không tạo notification, không
+   * ngắt socket — user vẫn đăng nhập, chỉ mất quyền trên một board).
+   */
+  publishBoardMemberRemoved(
+    userId: number,
+    payload: BoardMemberRemovedPayload,
+  ): Promise<void> {
+    if (!this.ensureServer(SOCKET_EVENTS.BOARD_MEMBER_REMOVED, userId)) {
+      return Promise.resolve();
+    }
+    this.server!.to(userRoom(userId)).emit(
+      SOCKET_EVENTS.BOARD_MEMBER_REMOVED,
+      payload,
+    );
+    this.logger.log(
+      `boardMemberRemoved userId=${userId} boardId=${payload.boardId}`,
+    );
+    return Promise.resolve();
+  }
+
+  @OnEvent(NOTIFICATION_EVENTS.BOARD_MEMBER_REMOVED, {
+    async: true,
+    suppressErrors: true,
+  })
+  handleBoardMemberRemoved(event: BoardMemberRemovedEvent): Promise<void> {
+    return this.publishBoardMemberRemoved(event.targetUserId, {
+      boardId: event.boardId,
+      boardTitle: event.boardTitle,
+    });
   }
 
   // ---------- private ----------

@@ -305,6 +305,36 @@ describe('NotificationsGateway', () => {
       });
     });
 
+    it('should emit board.member-removed to the removed user without disconnecting', async () => {
+      await gateway.publishBoardMemberRemoved(7, {
+        boardId: 5,
+        boardTitle: 'Sprint board',
+      });
+
+      expect(server.to).toHaveBeenCalledWith('user:7');
+      expect(broadcast.emit).toHaveBeenCalledWith(
+        SOCKET_EVENTS.BOARD_MEMBER_REMOVED,
+        { boardId: 5, boardTitle: 'Sprint board' },
+      );
+      expect(broadcast.disconnectSockets).not.toHaveBeenCalled();
+    });
+
+    it('should map board.member-removed events to the target user only', async () => {
+      await gateway.handleBoardMemberRemoved({
+        boardId: 5,
+        boardTitle: 'Sprint board',
+        targetUserId: 7,
+        actorUserId: 1,
+      });
+
+      expect(server.to).toHaveBeenCalledTimes(1);
+      expect(server.to).toHaveBeenCalledWith('user:7');
+      expect(broadcast.emit).toHaveBeenCalledWith(
+        SOCKET_EVENTS.BOARD_MEMBER_REMOVED,
+        { boardId: 5, boardTitle: 'Sprint board' },
+      );
+    });
+
     it('should warn and not throw when the server is not initialized', async () => {
       gateway.server = undefined;
 
@@ -313,7 +343,10 @@ describe('NotificationsGateway', () => {
       await expect(
         gateway.disconnectUser(7, 'LOGGED_OUT'),
       ).resolves.toBeUndefined();
-      expect(warnSpy).toHaveBeenCalledTimes(3);
+      await expect(
+        gateway.publishBoardMemberRemoved(7, { boardId: 5, boardTitle: 'B' }),
+      ).resolves.toBeUndefined();
+      expect(warnSpy).toHaveBeenCalledTimes(4);
     });
   });
 

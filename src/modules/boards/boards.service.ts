@@ -354,9 +354,10 @@ export class BoardsService {
     targetUserId: number,
   ): Promise<void> {
     this.ensureNotSelf(user, targetUserId);
-    const [actorRole, member] = await Promise.all([
+    const [actorRole, member, board] = await Promise.all([
       this.boardAccessService.findMemberRole(boardId, user.userId),
       this.ensureBoardMember(boardId, targetUserId),
+      this.boardsRepository.findBoardById(boardId),
     ]);
     // PM không được xoá một ADMIN.
     ensureCanManageBoardRole(actorRole, [member.role]);
@@ -366,6 +367,19 @@ export class BoardsService {
     }
 
     await this.boardsRepository.softDeleteMember(member.id);
+
+    // Người bị gỡ đang mở board này sẽ bị đẩy ra ngay qua socket (gateway lắng
+    // nghe event), không phải chờ request API kế tiếp trả 403 NOT_BOARD_MEMBER.
+    emitNotificationEvent(
+      this.eventEmitter,
+      NOTIFICATION_EVENTS.BOARD_MEMBER_REMOVED,
+      {
+        boardId,
+        boardTitle: board?.title ?? '',
+        targetUserId,
+        actorUserId: user.userId,
+      },
+    );
   }
 
   /**

@@ -20,6 +20,7 @@ export const NOTIFICATION_EVENTS = {
   INVITATION_CREATED: 'invitation.created',
   INVITATION_ACCEPTED: 'invitation.accepted',
   MEMBER_ROLE_CHANGED: 'member.role-changed',
+  BOARD_MEMBER_REMOVED: 'board.member-removed',
   USER_SESSION_ENDED: 'user.session-ended',
 } as const;
 
@@ -120,6 +121,19 @@ export interface MemberRoleChangedEvent {
   newRole: BoardMemberRole;
 }
 
+/**
+ * Admin/PM gỡ một thành viên khỏi board (`BoardsService.removeMember`). Không tạo
+ * notification; gateway đẩy thẳng `board.member-removed` tới room của người bị gỡ
+ * để tab đang mở board đó rời đi ngay (FE chuyển sang /403).
+ */
+export interface BoardMemberRemovedEvent {
+  boardId: number;
+  boardTitle: string;
+  /** người bị gỡ */
+  targetUserId: number;
+  actorUserId: number;
+}
+
 export type SessionEndReason =
   | 'TOKEN_EXPIRED'
   | 'LOGGED_OUT'
@@ -140,6 +154,7 @@ export interface NotificationEventPayloads {
   [NOTIFICATION_EVENTS.INVITATION_CREATED]: InvitationCreatedEvent;
   [NOTIFICATION_EVENTS.INVITATION_ACCEPTED]: InvitationAcceptedEvent;
   [NOTIFICATION_EVENTS.MEMBER_ROLE_CHANGED]: MemberRoleChangedEvent;
+  [NOTIFICATION_EVENTS.BOARD_MEMBER_REMOVED]: BoardMemberRemovedEvent;
   [NOTIFICATION_EVENTS.USER_SESSION_ENDED]: UserSessionEndedEvent;
 }
 

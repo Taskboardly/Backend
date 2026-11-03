@@ -504,6 +504,7 @@ truth: FE refetches on every `connect`/`reconnect` and uses the socket only as a
 | Server → client `notification.new` | `NotificationDto` (same shape as REST, not wrapped in `item`). |
 | Server → client `notification.unread-count` | `{ unreadCount: number }` after every create, mark read, read-all and delete, on every tab. |
 | Server → client `notification.session` | `{ reason: 'TOKEN_EXPIRED' \| 'LOGGED_OUT' \| 'PASSWORD_CHANGED' }`, always right before the server disconnects the socket. |
+| Server → client `board.member-removed` | `{ boardId: number; boardTitle: string }` sent to the removed user right after `DELETE /v1/boards/:id/members/:userId` succeeds. The socket stays connected. FE on `/project/{boardId}` should leave to `/403` immediately; other tabs refetch the board list. |
 | Client → server | None. Unknown events are ignored; payloads above 1 MB close the connection. |
 | `connect_error.message` | `UNAUTHORIZED` · `TOKEN_EXPIRED` · `USER_INACTIVE` · `TOO_MANY_CONNECTIONS` · `SERVER_ERROR` · `Invalid namespace` (socket.io) · `xhr poll error` / `websocket error` (transport: wrong CORS, server down). |
 | `socket.active` after `connect_error` | `false` when the middleware rejected (the five codes above and `Invalid namespace`) → no automatic reconnect, FE must call `socket.connect()`; `true` for transport errors → socket.io reconnects with backoff (1s → 5s). |
