@@ -153,7 +153,10 @@ export class InvitationsService {
     boardId: number,
     invitationId: number,
   ): Promise<InvitationResponseDto> {
-    const board = await this.boardsService.findById(boardId);
+    const [board, actorRole] = await Promise.all([
+      this.boardsService.findById(boardId),
+      this.boardAccessService.findMemberRole(boardId, user.userId),
+    ]);
     if (!board) {
       throw new BusinessException(
         ErrorCode.BOARD_NOT_FOUND,
@@ -161,13 +164,22 @@ export class InvitationsService {
       );
     }
 
-    const invitation = await this.invitationsRepository.findById(invitationId);
+    // Lọc theo board: guard chỉ xác nhận caller quản lý board trong URL, còn
+    // invitationId là số tự tăng toàn hệ thống — không lọc thì ADMIN board A
+    // thu hồi (và đọc email) lời mời của board B.
+    const invitation = await this.invitationsRepository.findByIdForBoard(
+      boardId,
+      invitationId,
+    );
     if (!invitation) {
       throw new BusinessException(
         ErrorCode.INVITATION_NOT_FOUND,
         HttpStatus.NOT_FOUND,
       );
     }
+
+    // Thu hồi lời mời role ADMIN cũng chỉ ADMIN được làm (như create/resend).
+    ensureCanManageBoardRole(actorRole, [invitation.role]);
 
     const revoked = await this.invitationsRepository.revoke(invitationId);
     if (!revoked) {

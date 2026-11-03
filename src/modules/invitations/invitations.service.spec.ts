@@ -400,13 +400,13 @@ describe('InvitationsService', () => {
         status: HttpStatus.NOT_FOUND,
         response: { errorCode: ErrorCode.BOARD_NOT_FOUND },
       });
-      expect(invitationsRepository.findById).not.toHaveBeenCalled();
+      expect(invitationsRepository.findByIdForBoard).not.toHaveBeenCalled();
       expect(invitationsRepository.revoke).not.toHaveBeenCalled();
     });
 
     it('should throw INVITATION_NOT_FOUND when the invitation does not exist', async () => {
       boardsService.findById.mockResolvedValue(board as any);
-      invitationsRepository.findById.mockResolvedValue(null);
+      invitationsRepository.findByIdForBoard.mockResolvedValue(null);
 
       await expect(service.revoke(user, 1, 5)).rejects.toMatchObject({
         status: HttpStatus.NOT_FOUND,
@@ -417,7 +417,7 @@ describe('InvitationsService', () => {
 
     it('should throw INVITATION_ALREADY_RESPONDED when the invitation is no longer pending', async () => {
       boardsService.findById.mockResolvedValue(board as any);
-      invitationsRepository.findById.mockResolvedValue(
+      invitationsRepository.findByIdForBoard.mockResolvedValue(
         makeInvitationRecord({ id: 5 }),
       );
       invitationsRepository.revoke.mockResolvedValue(null);
@@ -430,7 +430,7 @@ describe('InvitationsService', () => {
 
     it('should mark the invitation REVOKED and return the mapped response', async () => {
       boardsService.findById.mockResolvedValue(board as any);
-      invitationsRepository.findById.mockResolvedValue(
+      invitationsRepository.findByIdForBoard.mockResolvedValue(
         makeInvitationRecord({ id: 5, email: 'invitee@example.com' }),
       );
       invitationsRepository.revoke.mockResolvedValue(
@@ -443,6 +443,8 @@ describe('InvitationsService', () => {
 
       const result = await service.revoke(user, 1, 5);
 
+      // Lọc theo board trong URL, không tra theo id toàn hệ thống.
+      expect(invitationsRepository.findByIdForBoard).toHaveBeenCalledWith(1, 5);
       expect(invitationsRepository.revoke).toHaveBeenCalledWith(5);
       expect(result).toEqual(
         expect.objectContaining({
@@ -450,6 +452,39 @@ describe('InvitationsService', () => {
           email: 'invitee@example.com',
           status: BoardInvitationStatus.REVOKED,
         }),
+      );
+    });
+
+    it('should reject a PM revoking an ADMIN invitation', async () => {
+      boardsService.findById.mockResolvedValue(board as any);
+      boardAccessService.findMemberRole.mockResolvedValue(BoardMemberRole.PM);
+      invitationsRepository.findByIdForBoard.mockResolvedValue(
+        makeInvitationRecord({ id: 5, role: BoardMemberRole.ADMIN }),
+      );
+
+      await expect(service.revoke(user, 1, 5)).rejects.toMatchObject({
+        status: HttpStatus.FORBIDDEN,
+        response: { errorCode: ErrorCode.BOARD_ROLE_CHANGE_FORBIDDEN },
+      });
+      expect(invitationsRepository.revoke).not.toHaveBeenCalled();
+    });
+
+    it('should allow a PM to revoke a MEMBER invitation', async () => {
+      boardsService.findById.mockResolvedValue(board as any);
+      boardAccessService.findMemberRole.mockResolvedValue(BoardMemberRole.PM);
+      invitationsRepository.findByIdForBoard.mockResolvedValue(
+        makeInvitationRecord({ id: 5, role: BoardMemberRole.MEMBER }),
+      );
+      invitationsRepository.revoke.mockResolvedValue(
+        makeInvitationRecord({
+          id: 5,
+          role: BoardMemberRole.MEMBER,
+          status: BoardInvitationStatus.REVOKED,
+        }),
+      );
+
+      await expect(service.revoke(user, 1, 5)).resolves.toEqual(
+        expect.objectContaining({ status: BoardInvitationStatus.REVOKED }),
       );
     });
   });
@@ -1120,7 +1155,7 @@ describe('InvitationsService', () => {
         invitationsRepository.resend.mockResolvedValue(
           makeInvitationRecord({ id: 5, token: 'new' }),
         );
-        invitationsRepository.findById.mockResolvedValue(
+        invitationsRepository.findByIdForBoard.mockResolvedValue(
           makeInvitationRecord({ id: 5 }),
         );
         invitationsRepository.revoke.mockResolvedValue(

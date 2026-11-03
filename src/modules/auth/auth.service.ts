@@ -1,12 +1,16 @@
+import { createHmac } from 'node:crypto';
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import { Prisma } from '@prisma/client';
 import { GoogleAuthStatus } from '@common/enums/google-auth-status.enum';
 import { BusinessException } from '@common/exceptions/business.exception';
 import { ErrorCode } from '@common/exceptions/error-code';
 import {
   comparePassword,
   generateRandomToken,
+  hashToken,
+  safeEqual,
 } from '@common/utils/crypto.util';
 import {
   getFrontendUrl,
@@ -17,6 +21,7 @@ import { ConfigKey } from '@common/enums/config-key.enum';
 import { JwtPayload } from '@/types/jwt-payload.type';
 import { UserEntity } from '@modules/users/entities/user.entity';
 import { UserResponseDto } from '@modules/users/dto/user-response.dto';
+import { VerifyAccountDto } from '@modules/users/dto/verify-account.dto';
 import { InvitationsService } from '@modules/invitations/invitations.service';
 import { UsersService } from '@modules/users/users.service';
 import { StorageService } from '@shared/storage/storage.service';
@@ -56,10 +61,23 @@ type LoginResponse = UserResponse & {
   refreshToken: string;
 };
 
-type TokenResponse = {
-  accessToken: string;
-  refreshToken: string;
+type RegisterResult = {
+  user: UserResponse;
+  /** Giá trị cookie gắn trình duyệt đăng ký với link xác minh (xem buildVerifySession). */
+  verifySession: string;
 };
+
+/** `refreshToken` vắng khi chỉ cấp access token (xem handleStaleRefreshToken). */
+type RefreshResult = {
+  accessToken: string;
+  refreshToken?: string;
+};
+
+/**
+ * Khoảng ân hạn sau khi xoay: refresh token vừa bị thay trong khoảng này vẫn
+ * đổi được access token (hai tab refresh cùng lúc), lâu hơn thì coi là replay.
+ */
+const REFRESH_REUSE_GRACE_MS = 30 * 1000;
 
 /**
  * Kết quả đăng nhập Google: đã có phiên (kèm token) hoặc mới gửi mail xác minh.
@@ -79,6 +97,9 @@ type AuthUserSource = {
 
 @Injectable()
 export class AuthService {
+  /** Khoá HMAC cho cookie verifySession, dẫn xuất lười (xem getVerifySessionKey). */
+  private verifySessionKey?: Buffer;
+
   constructor(
     private readonly usersService: UsersService,
     private readonly tokenService: TokenService,
@@ -92,26 +113,73 @@ export class AuthService {
     private readonly storageService: StorageService,
   ) {}
 
-  async register(dto: RegisterDto): Promise<UserResponse> {
+  /**
+   * Email đã có tài khoản ĐÃ xác minh (hoặc đã xoá) → trùng. Tài khoản CHƯA xác
+   * minh thì cho đăng ký lại và ghi đè thông tin đăng nhập: kẻ khác có thể đã
+   * "đặt chỗ" email này với mật khẩu của họ, chủ email đăng ký sau phải thắng.
+   * `verifySession` là HMAC của token xác minh, controller đặt vào cookie để
+   * verifyAccount biết link được mở trên cùng trình duyệt đã đăng ký.
+   */
+  async register(dto: RegisterDto): Promise<RegisterResult> {
     const existingUser = await this.usersService.findByEmail(dto.email);
 
-    if (existingUser) {
+    if (
+      existingUser &&
+      (existingUser.isActive || existingUser.deletedAt !== null)
+    ) {
       throw new BusinessException(
         ErrorCode.USER_EMAIL_EXISTS,
         HttpStatus.CONFLICT,
       );
     }
 
-    const newUser = await this.usersService.createForRegistration({
+    const registration = {
       email: dto.email,
       displayName: dto.displayName ?? dto.email.split('@')[0],
       password: dto.password,
       phone: dto.phone,
-    });
+    };
+    const user = existingUser
+      ? await this.usersService.replaceRegistration(
+          existingUser.id,
+          registration,
+        )
+      : await this.createForRegistration(registration);
 
-    await this.sendVerificationEmail(newUser);
+    // null: tài khoản vừa được kích hoạt giữa lúc check và ghi đè.
+    if (!user) {
+      throw new BusinessException(
+        ErrorCode.USER_EMAIL_EXISTS,
+        HttpStatus.CONFLICT,
+      );
+    }
 
-    return this.toUserResponse(this.toUserDto(newUser));
+    const verifyToken = await this.sendVerificationEmail(user);
+
+    return {
+      user: this.toUserResponse(this.toUserDto(user)),
+      verifySession: this.buildVerifySession(verifyToken),
+    };
+  }
+
+  /** Hai request đăng ký cùng email song song: cái thua unique trả 409 thay vì 500. */
+  private async createForRegistration(
+    registration: Parameters<UsersService['createForRegistration']>[0],
+  ): Promise<UserEntity> {
+    try {
+      return await this.usersService.createForRegistration(registration);
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        throw new BusinessException(
+          ErrorCode.USER_EMAIL_EXISTS,
+          HttpStatus.CONFLICT,
+        );
+      }
+      throw error;
+    }
   }
 
   async login(dto: LoginDto): Promise<LoginResponse> {
@@ -212,11 +280,18 @@ export class AuthService {
   /**
    * Kích hoạt tài khoản rồi cấp phiên luôn (như login) để người dùng vào thẳng
    * dashboard sau khi bấm liên kết trong mail, không phải đăng nhập lại.
+   *
+   * Link chỉ chứng minh người bấm đọc được hộp mail, KHÔNG chứng minh họ là
+   * người đã đặt mật khẩu lúc đăng ký (kẻ khác có thể đăng ký trước email này).
+   * Vì vậy với tài khoản có mật khẩu: cấp phiên ngay chỉ khi cookie
+   * `verifySession` cho thấy đây là trình duyệt đã đăng ký; trình duyệt khác
+   * phải gửi kèm mật khẩu (FE hỏi khi nhận VERIFICATION_PASSWORD_REQUIRED).
+   * Tài khoản Google (không mật khẩu) thì Google đã xác minh email → bỏ qua.
    */
-  async verifyAccount(dto: {
-    email: string;
-    token: string;
-  }): Promise<LoginResponse> {
+  async verifyAccount(
+    dto: VerifyAccountDto,
+    options: { verifySession?: string } = {},
+  ): Promise<LoginResponse> {
     const user = await this.usersService.findByEmail(dto.email);
 
     if (!user) {
@@ -233,16 +308,47 @@ export class AuthService {
       );
     }
 
-    if (dto.token !== user.verifyToken) {
+    const tokenHash = hashToken(dto.token);
+
+    if (!user.verifyToken || !safeEqual(tokenHash, user.verifyToken)) {
       throw new BusinessException(
         ErrorCode.INVALID_VERIFICATION_TOKEN,
         HttpStatus.NOT_ACCEPTABLE,
       );
     }
 
+    if (
+      !user.verifyTokenExpiresAt ||
+      user.verifyTokenExpiresAt.getTime() < Date.now()
+    ) {
+      throw new BusinessException(
+        ErrorCode.VERIFICATION_TOKEN_EXPIRED,
+        HttpStatus.NOT_ACCEPTABLE,
+      );
+    }
+
+    if (
+      user.password !== null &&
+      !this.isTrustedVerifySession(dto.token, options.verifySession)
+    ) {
+      if (dto.password === undefined) {
+        throw new BusinessException(
+          ErrorCode.VERIFICATION_PASSWORD_REQUIRED,
+          HttpStatus.FORBIDDEN,
+        );
+      }
+
+      if (!(await comparePassword(dto.password, user.password))) {
+        throw new BusinessException(
+          ErrorCode.INVALID_CREDENTIALS,
+          HttpStatus.UNAUTHORIZED,
+        );
+      }
+    }
+
     const verifiedUser = await this.usersService.verifyAccount(
       user.id,
-      dto.token,
+      tokenHash,
     );
     await this.invitationsService.bindPendingByEmail(verifiedUser);
 
@@ -274,7 +380,10 @@ export class AuthService {
       );
     }
 
-    if (!user.resetPasswordToken || user.resetPasswordToken !== dto.token) {
+    if (
+      !user.resetPasswordToken ||
+      !safeEqual(hashToken(dto.token), user.resetPasswordToken)
+    ) {
       throw new BusinessException(
         ErrorCode.INVALID_RESET_TOKEN,
         HttpStatus.NOT_ACCEPTABLE,
@@ -297,7 +406,12 @@ export class AuthService {
     return { message: 'Password has been reset successfully' };
   }
 
-  async refreshToken(refreshToken: string | undefined): Promise<TokenResponse> {
+  /**
+   * Xoay refresh token. Session cũ không còn sống thì xem `handleStaleRefreshToken`:
+   * vừa bị xoay bởi một request song song → chỉ cấp access token; xoay đã lâu
+   * mà vẫn gửi lên → token bị đánh cắp, thu hồi cả họ.
+   */
+  async refreshToken(refreshToken: string | undefined): Promise<RefreshResult> {
     if (!refreshToken) {
       throw new BusinessException(
         ErrorCode.INVALID_TOKEN,
@@ -313,13 +427,85 @@ export class AuthService {
     );
 
     if (!session) {
+      return this.handleStaleRefreshToken(payload.userId, tokenHash);
+    }
+
+    const user = await this.requireActiveUser(payload.userId);
+    const jwtPayload = this.toPayload(user);
+    const [accessToken, newRefreshToken] = await Promise.all([
+      this.tokenService.signAccessToken(jwtPayload),
+      this.tokenService.signRefreshToken(jwtPayload),
+    ]);
+    const newTokenHash = this.tokenService.hashToken(newRefreshToken);
+    const rotated = await this.refreshTokenRepository.rotate({
+      sessionId: session.id,
+      userId: user.id,
+      newTokenHash,
+      newExpiresAt: this.tokenService.getTokenExpiresAt(newRefreshToken),
+    });
+
+    // Thua cuộc đua với request refresh song song cùng cookie (session vừa bị
+    // xoay giữa findActiveByHash và rotate).
+    if (!rotated) {
+      return this.handleStaleRefreshToken(payload.userId, tokenHash);
+    }
+
+    return { accessToken, refreshToken: newRefreshToken };
+  }
+
+  /**
+   * Refresh token hợp lệ về chữ ký nhưng session không còn sống:
+   * - Đã bị xoay trong REFRESH_REUSE_GRACE_MS: hai tab cùng refresh khi access
+   *   token hết hạn. Tab thua chỉ cần access token mới; cookie đã mang token mới
+   *   do tab thắng set, nên KHÔNG xoay thêm và controller không đụng cookie.
+   * - Đã bị xoay lâu hơn: token cũ bị replay → coi là đánh cắp, thu hồi mọi
+   *   session của user và ngắt socket (FE đăng xuất).
+   * - Còn lại (logout / hết hạn / không tồn tại): 401 như trước.
+   */
+  private async handleStaleRefreshToken(
+    userId: number,
+    tokenHash: string,
+  ): Promise<RefreshResult> {
+    const session = await this.refreshTokenRepository.findByHash(
+      userId,
+      tokenHash,
+    );
+    const rotatedAt =
+      session?.replacedByTokenHash && session.revokedAt
+        ? session.revokedAt.getTime()
+        : null;
+
+    if (rotatedAt === null) {
       throw new BusinessException(
         ErrorCode.INVALID_TOKEN,
         HttpStatus.UNAUTHORIZED,
       );
     }
 
-    const user = await this.usersService.findByIdForAuth(payload.userId);
+    if (Date.now() - rotatedAt > REFRESH_REUSE_GRACE_MS) {
+      await this.refreshTokenRepository.revokeAllForUser(userId);
+      emitNotificationEvent(
+        this.eventEmitter,
+        NOTIFICATION_EVENTS.USER_SESSION_ENDED,
+        { userId, reason: 'LOGGED_OUT' },
+      );
+      throw new BusinessException(
+        ErrorCode.INVALID_TOKEN,
+        HttpStatus.UNAUTHORIZED,
+      );
+    }
+
+    const user = await this.requireActiveUser(userId);
+
+    return {
+      accessToken: await this.tokenService.signAccessToken(
+        this.toPayload(user),
+      ),
+    };
+  }
+
+  private async requireActiveUser(userId: number): Promise<UserEntity> {
+    const user = await this.usersService.findByIdForAuth(userId);
 
     if (!user || !user.isActive) {
       throw new BusinessException(
@@ -328,20 +514,7 @@ export class AuthService {
       );
     }
 
-    const jwtPayload = this.toPayload(user);
-    const [accessToken, newRefreshToken] = await Promise.all([
-      this.tokenService.signAccessToken(jwtPayload),
-      this.tokenService.signRefreshToken(jwtPayload),
-    ]);
-    const newTokenHash = this.tokenService.hashToken(newRefreshToken);
-    await this.refreshTokenRepository.rotate({
-      sessionId: session.id,
-      userId: user.id,
-      newTokenHash,
-      newExpiresAt: this.tokenService.getTokenExpiresAt(newRefreshToken),
-    });
-
-    return { accessToken, refreshToken: newRefreshToken };
+    return user;
   }
 
   async logout(refreshToken: string | undefined): Promise<void> {
@@ -420,35 +593,62 @@ export class AuthService {
     };
   }
 
-  private async sendVerificationEmail(user: UserEntity): Promise<void> {
-    const existUser = await this.usersService.findByEmail(user.email);
-
-    if (!existUser || !existUser.verifyToken) {
-      throw new BusinessException(
-        ErrorCode.VERIFICATION_TOKEN_MISSING,
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
-
+  /**
+   * Cấp token xác minh mới (DB chỉ giữ hash + hạn 24h) và gửi mail. Trả
+   * plaintext để register gắn vào cookie `verifySession`.
+   */
+  private async sendVerificationEmail(user: UserEntity): Promise<string> {
+    const verifyToken = await this.usersService.issueVerifyToken(user.id);
     const verificationUrl = getVerificationUrl(
       this.configService,
-      existUser.email,
-      existUser.verifyToken,
+      user.email,
+      verifyToken,
     );
 
     const appName = this.getAppName();
     const customSubject = `${appName}: Please verify your email before using our services!`;
     const htmlContent = renderVerificationEmail({
       appName,
-      email: existUser.email,
+      email: user.email,
       verificationUrl,
       frontendUrl: getFrontendUrl(this.configService),
     });
-    await this.emailProvider.sendEmail(
-      existUser.email,
-      customSubject,
-      htmlContent,
+    await this.emailProvider.sendEmail(user.email, customSubject, htmlContent);
+
+    return verifyToken;
+  }
+
+  /**
+   * Gắn phiên đăng ký với trình duyệt: cookie = HMAC(key, token xác minh).
+   * Người cầm cookie không suy ra được token (không tự xác minh thay chủ
+   * email); người cầm link (từ mail) không có cookie nếu không phải trình
+   * duyệt đã đăng ký. Khoá dẫn xuất từ JWT access secret, không cần env mới.
+   */
+  buildVerifySession(verifyToken: string): string {
+    return createHmac('sha256', this.getVerifySessionKey())
+      .update(verifyToken)
+      .digest('hex');
+  }
+
+  private isTrustedVerifySession(
+    verifyToken: string,
+    verifySession: string | undefined,
+  ): boolean {
+    return (
+      typeof verifySession === 'string' &&
+      safeEqual(this.buildVerifySession(verifyToken), verifySession)
     );
+  }
+
+  private getVerifySessionKey(): Buffer {
+    this.verifySessionKey ??= createHmac(
+      'sha256',
+      this.configService.getOrThrow<string>('jwt.accessSecret'),
+    )
+      .update('verify-session:v1')
+      .digest();
+
+    return this.verifySessionKey;
   }
 
   private async sendResetPasswordEmail(

@@ -11,7 +11,10 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   [ErrorCode.INVALID_CREDENTIALS]: 'Invalid email or password',
   [ErrorCode.INVALID_TOKEN]: 'Invalid or expired token',
   [ErrorCode.INVALID_VERIFICATION_TOKEN]: 'Invalid verification token',
-  [ErrorCode.VERIFICATION_TOKEN_MISSING]: 'Verification token is missing',
+  [ErrorCode.VERIFICATION_TOKEN_EXPIRED]:
+    'Verification link has expired. Register again to receive a new one',
+  [ErrorCode.VERIFICATION_PASSWORD_REQUIRED]:
+    'This link was opened in a different browser. Enter your password to finish verification',
   [ErrorCode.EMAIL_SERVICE_UNAVAILABLE]: 'Email service is unavailable',
   [ErrorCode.INVALID_RESET_TOKEN]: 'Invalid password reset token',
   [ErrorCode.RESET_TOKEN_EXPIRED]: 'Password reset token has expired',
@@ -95,6 +98,8 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
     'Invitation is invalid or has expired',
   [ErrorCode.USER_ALREADY_MEMBER]: 'User is already a board member',
   [ErrorCode.AI_CONVERSATION_NOT_FOUND]: 'AI conversation not found',
+  [ErrorCode.AI_QUOTA_EXCEEDED]:
+    'Daily AI assistant limit reached. Try again tomorrow',
   [ErrorCode.AI_PROPOSAL_NOT_FOUND]: 'AI proposal not found',
 
   // Notification

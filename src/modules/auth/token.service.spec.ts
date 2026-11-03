@@ -54,10 +54,28 @@ describe('TokenService', () => {
       const result = await service.signRefreshToken(payload);
 
       expect(result).toBe('signed-refresh-token');
-      expect(jwtService.signAsync).toHaveBeenCalledWith(payload, {
-        secret: 'refresh-secret',
-        expiresIn: '7d',
-      });
+      // Kèm `jti` ngẫu nhiên để hai token ký cùng giây không trùng hash.
+      expect(jwtService.signAsync).toHaveBeenCalledWith(
+        { ...payload, jti: expect.any(String) },
+        {
+          secret: 'refresh-secret',
+          expiresIn: '7d',
+        },
+      );
+    });
+
+    it('should give every refresh token a distinct jti', async () => {
+      configService.getOrThrow.mockReturnValue('x');
+      jwtService.signAsync.mockResolvedValue('t');
+
+      await service.signRefreshToken(payload);
+      await service.signRefreshToken(payload);
+
+      const [[first], [second]] = jwtService.signAsync.mock.calls as [
+        [{ jti: string }],
+        [{ jti: string }],
+      ];
+      expect(first.jti).not.toBe(second.jti);
     });
   });
 

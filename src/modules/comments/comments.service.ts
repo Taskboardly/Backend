@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import { CommentType } from '@prisma/client';
 import { JwtPayload } from '@/types/jwt-payload.type';
 import { BOARD_CONTRIBUTOR_ROLES } from '@modules/boards/board-access.service';
 import { CardsService } from '@modules/cards/cards.service';
@@ -114,13 +115,7 @@ export class CommentsService {
     dto: UpdateCommentDto,
     files?: UploadedFile[],
   ): Promise<CommentResponseDto> {
-    const existing = await this.commentsRepository.findActiveById(id);
-    if (!existing) {
-      throw new NotFoundException('Comment not found');
-    }
-    if (existing.userId !== user.userId) {
-      throw new ForbiddenException('You can only modify your own comments');
-    }
+    const existing = await this.ensureCommentEditable(user, id);
 
     // `content` là optional: không gửi nghĩa là "giữ nguyên", KHÔNG phải
     // "xoá về rỗng" — tránh xoá mất nội dung cũ khi client chỉ muốn
@@ -161,24 +156,45 @@ export class CommentsService {
     user: JwtPayload,
     id: number,
   ): Promise<DeleteCommentResponseDto> {
-    await this.ensureCommentOwner(user, id);
+    await this.ensureCommentEditable(user, id);
     await this.commentsRepository.softDelete(id);
     return { deleteResult: 'Comment deleted successfully!' };
   }
 
-  private async ensureCommentOwner(
+  /**
+   * Comment chỉ sửa/xoá được khi: còn tồn tại, KHÔNG phải SYSTEM, do chính
+   * user tạo, và user vẫn còn quyền đóng góp trên board của card.
+   * - SYSTEM là lịch sử thay đổi card do CardHistoryService ghi, đứng tên
+   *   người sửa card — nếu chỉ so `userId` thì người đó xoá được dấu vết của
+   *   chính mình.
+   * - Quyền board phải kiểm lại tại thời điểm sửa: người đã rời board hoặc bị
+   *   hạ xuống GUEST không còn được đụng vào comment cũ của họ.
+   */
+  private async ensureCommentEditable(
     user: JwtPayload,
     id: number,
-  ): Promise<void> {
-    const comment = await this.commentsRepository.findActiveOwnershipById(id);
+  ): Promise<CommentRecord> {
+    const comment = await this.commentsRepository.findActiveById(id);
 
     if (!comment) {
       throw new NotFoundException('Comment not found');
     }
 
+    if (comment.type === CommentType.SYSTEM) {
+      throw new ForbiddenException('System comments cannot be modified');
+    }
+
     if (comment.userId !== user.userId) {
       throw new ForbiddenException('You can only modify your own comments');
     }
+
+    await this.cardsService.ensureCardAccessible(
+      user,
+      comment.cardId,
+      BOARD_CONTRIBUTOR_ROLES,
+    );
+
+    return comment;
   }
 
   private toResponse(

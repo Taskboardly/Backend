@@ -125,4 +125,6 @@ export const validationSchema = Joi.object({
   AI_MODEL: Joi.string().default('claude-opus-5-5'),
   AI_MODEL_LIGHT: Joi.string().default('claude-haiku-4-5'),
   AI_MAX_OUTPUT_TOKENS: Joi.number().integer().min(1024).default(8000),
+  // Trần chi phí theo tài khoản: lượt /ai/chat mỗi user mỗi ngày (UTC), 0 = tắt.
+  AI_DAILY_REQUEST_LIMIT: Joi.number().integer().min(0).default(200),
 });

@@ -38,9 +38,6 @@ describe('UsersService', () => {
       jest
         .spyOn(cryptoUtil, 'hashPassword')
         .mockResolvedValue('hashed-password');
-      jest
-        .spyOn(cryptoUtil, 'generateRandomToken')
-        .mockReturnValue('random-token');
       usersRepository.createUser.mockResolvedValue(createdUser);
 
       const result = await service.create(dto);
@@ -51,7 +48,6 @@ describe('UsersService', () => {
         displayName: dto.displayName,
         password: 'hashed-password',
         phone: dto.phone,
-        verifyToken: 'random-token',
       });
       expect(result).toBeInstanceOf(UserResponseDto);
       expect(result).not.toHaveProperty('password');
@@ -59,7 +55,7 @@ describe('UsersService', () => {
   });
 
   describe('createForRegistration', () => {
-    it('should create a user entity with hashed password and a generated verify token', async () => {
+    it('should create a user entity with hashed password (verify token is issued separately when the email is sent)', async () => {
       const dto: CreateUserDto = {
         email: 'register@example.com',
         password: 'plain-password',
@@ -68,9 +64,6 @@ describe('UsersService', () => {
       jest
         .spyOn(cryptoUtil, 'hashPassword')
         .mockResolvedValue('hashed-password');
-      jest
-        .spyOn(cryptoUtil, 'generateRandomToken')
-        .mockReturnValue('random-token');
       usersRepository.createUser.mockResolvedValue(createdUser);
 
       const result = await service.createForRegistration(dto);
@@ -80,9 +73,67 @@ describe('UsersService', () => {
         displayName: undefined,
         password: 'hashed-password',
         phone: undefined,
-        verifyToken: 'random-token',
       });
       expect(result).toBe(createdUser);
+    });
+  });
+
+  describe('replaceRegistration', () => {
+    it('should hash the new password and overwrite the unverified account via the repository', async () => {
+      const replaced = makeUserEntity({ id: 9, isActive: false });
+      jest.spyOn(cryptoUtil, 'hashPassword').mockResolvedValue('hashed-new');
+      usersRepository.replaceRegistration.mockResolvedValue(replaced);
+
+      const result = await service.replaceRegistration(9, {
+        email: 'owner@example.com',
+        displayName: 'Owner',
+        password: 'plain-new',
+        phone: '0900',
+      });
+
+      expect(usersRepository.replaceRegistration).toHaveBeenCalledWith(9, {
+        displayName: 'Owner',
+        password: 'hashed-new',
+        phone: '0900',
+      });
+      expect(result).toBe(replaced);
+    });
+
+    it('should return null when the repository reports the account is no longer unverified', async () => {
+      usersRepository.replaceRegistration.mockResolvedValue(null);
+
+      await expect(
+        service.replaceRegistration(9, {
+          email: 'owner@example.com',
+          password: 'plain-new',
+        }),
+      ).resolves.toBeNull();
+    });
+  });
+
+  describe('issueVerifyToken', () => {
+    it('should store only the sha256 hash with a 24h expiry and return the plaintext token', async () => {
+      jest
+        .spyOn(cryptoUtil, 'generateRandomToken')
+        .mockReturnValue('plain-verify-token');
+      jest.useFakeTimers().setSystemTime(new Date('2026-11-03T10:00:00Z'));
+
+      try {
+        const token = await service.issueVerifyToken(5);
+
+        expect(token).toBe('plain-verify-token');
+        expect(usersRepository.issueVerifyToken).toHaveBeenCalledWith(
+          5,
+          cryptoUtil.hashToken('plain-verify-token'),
+          new Date('2026-11-04T10:00:00Z'),
+        );
+        // Hash khác plaintext: DB lộ thì không dựng lại được link.
+        expect(cryptoUtil.hashToken('plain-verify-token')).not.toBe(
+          'plain-verify-token',
+        );
+      } finally {
+        jest.useRealTimers();
+      }
     });
   });
 
@@ -94,9 +145,6 @@ describe('UsersService', () => {
         googleId: 'google-sub',
       });
       const hashSpy = jest.spyOn(cryptoUtil, 'hashPassword');
-      jest
-        .spyOn(cryptoUtil, 'generateRandomToken')
-        .mockReturnValue('random-token');
       usersRepository.createUser.mockResolvedValue(createdUser);
 
       const result = await service.createFromGoogle({
@@ -113,7 +161,6 @@ describe('UsersService', () => {
         password: null,
         avatar: 'https://lh3.googleusercontent.com/a/photo',
         googleId: 'google-sub',
-        verifyToken: 'random-token',
       });
       expect(result).toBe(createdUser);
     });
@@ -148,12 +195,9 @@ describe('UsersService', () => {
       expect(result).toBe(linked);
     });
 
-    it('should pass a fresh verify token to reset credentials when requested', async () => {
+    it('should ask the repository to reset credentials when requested', async () => {
       const linked = makeUserEntity({ id: 3, googleId: 'google-sub' });
       usersRepository.linkGoogleAccount.mockResolvedValue(linked);
-      jest
-        .spyOn(cryptoUtil, 'generateRandomToken')
-        .mockReturnValue('fresh-token');
 
       await service.linkGoogleAccount(
         3,
@@ -163,7 +207,7 @@ describe('UsersService', () => {
 
       expect(usersRepository.linkGoogleAccount).toHaveBeenCalledWith(3, {
         googleId: 'google-sub',
-        resetCredentials: { verifyToken: 'fresh-token' },
+        resetCredentials: true,
       });
     });
 
@@ -510,7 +554,7 @@ describe('UsersService', () => {
   });
 
   describe('setResetPasswordToken', () => {
-    it('should delegate to the repository with the given id, token and expiry', async () => {
+    it('should store the sha256 hash of the token (never the plaintext) with the expiry', async () => {
       const expiresAt = new Date('2026-01-01T00:00:00Z');
       usersRepository.setResetPasswordToken.mockResolvedValue(undefined);
 
@@ -518,7 +562,7 @@ describe('UsersService', () => {
 
       expect(usersRepository.setResetPasswordToken).toHaveBeenCalledWith(
         1,
-        'reset-token',
+        cryptoUtil.hashToken('reset-token'),
         expiresAt,
       );
     });

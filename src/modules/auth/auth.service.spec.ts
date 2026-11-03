@@ -2,6 +2,7 @@ import { mock, MockProxy } from 'jest-mock-extended';
 import { HttpStatus } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import { Prisma } from '@prisma/client';
 import { GoogleAuthStatus } from '@common/enums/google-auth-status.enum';
 import { BusinessException } from '@common/exceptions/business.exception';
 import { ErrorCode } from '@common/exceptions/error-code';
@@ -10,6 +11,7 @@ import * as urlUtil from '@common/utils/url.util';
 import { EmailProvider } from '@/providers/brevo.provider';
 import { UserResponseDto } from '@modules/users/dto/user-response.dto';
 import { InvitationsService } from '@modules/invitations/invitations.service';
+import { NOTIFICATION_EVENTS } from '@modules/notifications/notification-events';
 import { UsersService } from '@modules/users/users.service';
 import { AuthService } from './auth.service';
 import { GoogleAuthService, GoogleProfile } from './google-auth.service';
@@ -69,6 +71,10 @@ describe('AuthService', () => {
     jest
       .spyOn(urlUtil, 'getFrontendUrl')
       .mockReturnValue('https://fe.example.com');
+    // Khoá HMAC cho cookie verifySession dẫn xuất từ JWT access secret.
+    configService.getOrThrow.mockReturnValue('test-access-secret');
+    // Mỗi lần gửi mail xác minh là một token mới do UsersService cấp.
+    usersService.issueVerifyToken.mockResolvedValue('verify-token');
   });
 
   afterEach(() => {
@@ -83,28 +89,40 @@ describe('AuthService', () => {
       phone: '0123456789',
     };
 
-    it('should throw USER_EMAIL_EXISTS when the email is already registered', async () => {
-      usersService.findByEmail.mockResolvedValue(makeUserEntity());
+    it('should throw USER_EMAIL_EXISTS when the email belongs to a verified account', async () => {
+      usersService.findByEmail.mockResolvedValue(
+        makeUserEntity({ isActive: true }),
+      );
 
       await expect(service.register(dto)).rejects.toMatchObject({
         status: HttpStatus.CONFLICT,
         response: { errorCode: ErrorCode.USER_EMAIL_EXISTS },
       });
       expect(usersService.createForRegistration).not.toHaveBeenCalled();
+      expect(usersService.replaceRegistration).not.toHaveBeenCalled();
     });
 
-    it('should create the user, send a verification email and return the mapped response', async () => {
+    it('should throw USER_EMAIL_EXISTS when the email belongs to a soft-deleted account', async () => {
+      usersService.findByEmail.mockResolvedValue(
+        makeUserEntity({ isActive: false, deletedAt: new Date() }),
+      );
+
+      await expect(service.register(dto)).rejects.toMatchObject({
+        status: HttpStatus.CONFLICT,
+        response: { errorCode: ErrorCode.USER_EMAIL_EXISTS },
+      });
+      expect(usersService.replaceRegistration).not.toHaveBeenCalled();
+    });
+
+    it('should create the user, issue a verify token, send the email and return the user plus a verify-session cookie value', async () => {
       const created = makeUserEntity({
         id: 5,
         email: dto.email,
-        verifyToken: 'verify-token',
         isActive: false,
       });
-      // 1st findByEmail: existence check -> null; 2nd (inside sendVerificationEmail) -> created
-      usersService.findByEmail
-        .mockResolvedValueOnce(null)
-        .mockResolvedValueOnce(created);
+      usersService.findByEmail.mockResolvedValue(null);
       usersService.createForRegistration.mockResolvedValue(created);
+      usersService.issueVerifyToken.mockResolvedValue('verify-token');
 
       const result = await service.register(dto);
 
@@ -114,26 +132,88 @@ describe('AuthService', () => {
         password: dto.password,
         phone: dto.phone,
       });
+      expect(usersService.issueVerifyToken).toHaveBeenCalledWith(5);
+      // Link trong mail dùng token plaintext vừa cấp.
+      expect(urlUtil.getVerificationUrl).toHaveBeenCalledWith(
+        configService,
+        dto.email,
+        'verify-token',
+      );
       expect(emailProvider.sendEmail).toHaveBeenCalledWith(
         created.email,
         expect.stringContaining('verify your email'),
         expect.stringContaining('https://fe.example.com/verify'),
       );
-      expect(result).toEqual(
+      expect(result.user).toEqual(
         expect.objectContaining({ id: 5, email: dto.email, isActive: false }),
       );
-      expect(result).not.toHaveProperty('password');
+      expect(result.user).not.toHaveProperty('password');
+      // Cookie = HMAC(token), không phải token: cầm cookie không tự xác minh được.
+      expect(result.verifySession).toBe(
+        service.buildVerifySession('verify-token'),
+      );
+      expect(result.verifySession).not.toBe('verify-token');
+    });
+
+    it('should overwrite the credentials of an unverified account instead of rejecting the email', async () => {
+      // Kẻ khác đã "đặt chỗ" email này với mật khẩu của họ; chủ email đăng ký sau phải thắng.
+      const squatted = makeUserEntity({
+        id: 9,
+        email: dto.email,
+        password: '$2b$10$attacker',
+        isActive: false,
+      });
+      const replaced = { ...squatted, password: '$2b$10$owner' };
+      usersService.findByEmail.mockResolvedValue(squatted);
+      usersService.replaceRegistration.mockResolvedValue(replaced);
+      usersService.issueVerifyToken.mockResolvedValue('fresh-token');
+
+      const result = await service.register(dto);
+
+      expect(usersService.createForRegistration).not.toHaveBeenCalled();
+      expect(usersService.replaceRegistration).toHaveBeenCalledWith(9, {
+        email: dto.email,
+        displayName: dto.displayName,
+        password: dto.password,
+        phone: dto.phone,
+      });
+      expect(usersService.issueVerifyToken).toHaveBeenCalledWith(9);
+      expect(result.user).toEqual(expect.objectContaining({ id: 9 }));
+    });
+
+    it('should throw USER_EMAIL_EXISTS when the unverified account got activated in between', async () => {
+      usersService.findByEmail.mockResolvedValue(
+        makeUserEntity({ id: 9, isActive: false }),
+      );
+      usersService.replaceRegistration.mockResolvedValue(null);
+
+      await expect(service.register(dto)).rejects.toMatchObject({
+        status: HttpStatus.CONFLICT,
+        response: { errorCode: ErrorCode.USER_EMAIL_EXISTS },
+      });
+      expect(emailProvider.sendEmail).not.toHaveBeenCalled();
+    });
+
+    it('should translate a unique-violation from a concurrent register into USER_EMAIL_EXISTS', async () => {
+      usersService.findByEmail.mockResolvedValue(null);
+      usersService.createForRegistration.mockRejectedValue(
+        new Prisma.PrismaClientKnownRequestError('Unique constraint', {
+          code: 'P2002',
+          clientVersion: 'test',
+        }),
+      );
+
+      await expect(service.register(dto)).rejects.toMatchObject({
+        status: HttpStatus.CONFLICT,
+        response: { errorCode: ErrorCode.USER_EMAIL_EXISTS },
+      });
     });
 
     it('should default displayName to the email local part when omitted', async () => {
-      const created = makeUserEntity({
-        email: 'jane@example.com',
-        verifyToken: 'verify-token',
-      });
-      usersService.findByEmail
-        .mockResolvedValueOnce(null)
-        .mockResolvedValueOnce(created);
+      const created = makeUserEntity({ email: 'jane@example.com' });
+      usersService.findByEmail.mockResolvedValue(null);
       usersService.createForRegistration.mockResolvedValue(created);
+      usersService.issueVerifyToken.mockResolvedValue('verify-token');
 
       await service.register({
         email: 'jane@example.com',
@@ -143,20 +223,6 @@ describe('AuthService', () => {
       expect(usersService.createForRegistration).toHaveBeenCalledWith(
         expect.objectContaining({ displayName: 'jane' }),
       );
-    });
-
-    it('should throw VERIFICATION_TOKEN_MISSING when the persisted user has no verify token', async () => {
-      const created = makeUserEntity({ email: dto.email, verifyToken: null });
-      usersService.findByEmail
-        .mockResolvedValueOnce(null)
-        .mockResolvedValueOnce(created);
-      usersService.createForRegistration.mockResolvedValue(created);
-
-      await expect(service.register(dto)).rejects.toMatchObject({
-        status: HttpStatus.INTERNAL_SERVER_ERROR,
-        response: { errorCode: ErrorCode.VERIFICATION_TOKEN_MISSING },
-      });
-      expect(emailProvider.sendEmail).not.toHaveBeenCalled();
     });
   });
 
@@ -446,11 +512,9 @@ describe('AuthService', () => {
         verifyToken: 'new-token',
       };
       usersService.findByGoogleId.mockResolvedValue(null);
-      // 1st findByEmail: lookup -> preRegistered; 2nd (sendVerificationEmail) -> linked
-      usersService.findByEmail
-        .mockResolvedValueOnce(preRegistered)
-        .mockResolvedValueOnce(linked);
+      usersService.findByEmail.mockResolvedValue(preRegistered);
       usersService.linkGoogleAccount.mockResolvedValue(linked);
+      usersService.issueVerifyToken.mockResolvedValue('new-token');
 
       const result = await service.loginWithGoogle(dto);
 
@@ -534,6 +598,35 @@ describe('AuthService', () => {
 
   describe('verifyAccount', () => {
     const dto = { email: 'user@example.com', token: 'verify-token' };
+    const tokenHash = cryptoUtil.hashToken(dto.token);
+    const future = new Date(Date.now() + 60 * 60 * 1000);
+    /** Tài khoản chờ xác minh với token hợp lệ còn hạn. */
+    const pending = (over: Partial<ReturnType<typeof makeUserEntity>> = {}) =>
+      makeUserEntity({
+        id: 3,
+        isActive: false,
+        verifyToken: tokenHash,
+        verifyTokenExpiresAt: future,
+        ...over,
+      });
+    /** Cookie verifySession đúng = trình duyệt đã đăng ký. */
+    const trusted = () => ({
+      verifySession: service.buildVerifySession(dto.token),
+    });
+
+    const stubSignIn = () => {
+      const verified = new UserResponseDto(
+        makeUserEntity({ id: 3, email: dto.email, isActive: true }),
+      );
+      usersService.verifyAccount.mockResolvedValue(verified);
+      tokenService.signAccessToken.mockResolvedValue('access-token');
+      tokenService.signRefreshToken.mockResolvedValue('refresh-token');
+      tokenService.hashToken.mockReturnValue('refresh-hash');
+      tokenService.getTokenExpiresAt.mockReturnValue(
+        new Date('2026-06-09T00:00:00.000Z'),
+      );
+      return verified;
+    };
 
     it('should throw USER_NOT_FOUND when the user does not exist', async () => {
       usersService.findByEmail.mockResolvedValue(null);
@@ -555,9 +648,9 @@ describe('AuthService', () => {
       });
     });
 
-    it('should throw INVALID_VERIFICATION_TOKEN when the token does not match', async () => {
+    it('should throw INVALID_VERIFICATION_TOKEN when the token hash does not match', async () => {
       usersService.findByEmail.mockResolvedValue(
-        makeUserEntity({ isActive: false, verifyToken: 'other-token' }),
+        pending({ verifyToken: cryptoUtil.hashToken('other-token') }),
       );
 
       await expect(service.verifyAccount(dto)).rejects.toMatchObject({
@@ -566,23 +659,98 @@ describe('AuthService', () => {
       });
     });
 
-    it('should verify the account, bind pending invitations and sign the user in', async () => {
+    it('should throw INVALID_VERIFICATION_TOKEN when the stored token is the plaintext (never compare raw)', async () => {
       usersService.findByEmail.mockResolvedValue(
-        makeUserEntity({ id: 3, isActive: false, verifyToken: dto.token }),
+        pending({ verifyToken: dto.token }),
       );
-      const verified = new UserResponseDto(
-        makeUserEntity({ id: 3, email: dto.email, isActive: true }),
+
+      await expect(service.verifyAccount(dto)).rejects.toMatchObject({
+        response: { errorCode: ErrorCode.INVALID_VERIFICATION_TOKEN },
+      });
+    });
+
+    it('should throw VERIFICATION_TOKEN_EXPIRED when the link is past its expiry', async () => {
+      usersService.findByEmail.mockResolvedValue(
+        pending({ verifyTokenExpiresAt: new Date(Date.now() - 1000) }),
       );
-      usersService.verifyAccount.mockResolvedValue(verified);
+
+      await expect(service.verifyAccount(dto, trusted())).rejects.toMatchObject(
+        {
+          status: HttpStatus.NOT_ACCEPTABLE,
+          response: { errorCode: ErrorCode.VERIFICATION_TOKEN_EXPIRED },
+        },
+      );
+      expect(usersService.verifyAccount).not.toHaveBeenCalled();
+    });
+
+    it('should require the password when a password account is verified from a browser without the verify-session cookie', async () => {
+      usersService.findByEmail.mockResolvedValue(pending());
+
+      await expect(service.verifyAccount(dto)).rejects.toMatchObject({
+        status: HttpStatus.FORBIDDEN,
+        response: { errorCode: ErrorCode.VERIFICATION_PASSWORD_REQUIRED },
+      });
+      expect(usersService.verifyAccount).not.toHaveBeenCalled();
+    });
+
+    it('should reject a forged verify-session cookie', async () => {
+      usersService.findByEmail.mockResolvedValue(pending());
+
+      await expect(
+        service.verifyAccount(dto, { verifySession: 'not-the-hmac' }),
+      ).rejects.toMatchObject({
+        response: { errorCode: ErrorCode.VERIFICATION_PASSWORD_REQUIRED },
+      });
+    });
+
+    it('should throw INVALID_CREDENTIALS when the password sent from another browser is wrong', async () => {
+      // Nạn nhân bấm link do kẻ đăng ký trước gửi tới: không biết mật khẩu → không kích hoạt được.
+      usersService.findByEmail.mockResolvedValue(pending());
+      jest.spyOn(cryptoUtil, 'comparePassword').mockResolvedValue(false);
+
+      await expect(
+        service.verifyAccount({ ...dto, password: 'guess' }),
+      ).rejects.toMatchObject({
+        status: HttpStatus.UNAUTHORIZED,
+        response: { errorCode: ErrorCode.INVALID_CREDENTIALS },
+      });
+      expect(usersService.verifyAccount).not.toHaveBeenCalled();
+    });
+
+    it('should verify from another browser when the correct password is supplied', async () => {
+      usersService.findByEmail.mockResolvedValue(pending());
+      jest.spyOn(cryptoUtil, 'comparePassword').mockResolvedValue(true);
+      stubSignIn();
+
+      const result = await service.verifyAccount({
+        ...dto,
+        password: 'Password123!',
+      });
+
+      expect(usersService.verifyAccount).toHaveBeenCalledWith(3, tokenHash);
+      expect(result).toEqual(
+        expect.objectContaining({ accessToken: 'access-token' }),
+      );
+    });
+
+    it('should not ask for a password when the account has none (Google sign-up)', async () => {
+      usersService.findByEmail.mockResolvedValue(pending({ password: null }));
+      stubSignIn();
+
+      await expect(service.verifyAccount(dto)).resolves.toEqual(
+        expect.objectContaining({ accessToken: 'access-token' }),
+      );
+    });
+
+    it('should verify the account, bind pending invitations and sign the user in from the registering browser', async () => {
+      usersService.findByEmail.mockResolvedValue(pending());
+      const verified = stubSignIn();
       const expiresAt = new Date('2026-06-09T00:00:00.000Z');
-      tokenService.signAccessToken.mockResolvedValue('access-token');
-      tokenService.signRefreshToken.mockResolvedValue('refresh-token');
-      tokenService.hashToken.mockReturnValue('refresh-hash');
-      tokenService.getTokenExpiresAt.mockReturnValue(expiresAt);
 
-      const result = await service.verifyAccount(dto);
+      const result = await service.verifyAccount(dto, trusted());
 
-      expect(usersService.verifyAccount).toHaveBeenCalledWith(3, dto.token);
+      // So bằng hash, repository nhận hash để tiêu thụ token.
+      expect(usersService.verifyAccount).toHaveBeenCalledWith(3, tokenHash);
       expect(invitationsService.bindPendingByEmail).toHaveBeenCalledWith(
         verified,
       );
@@ -683,10 +851,23 @@ describe('AuthService', () => {
       });
     });
 
-    it('should throw RESET_TOKEN_EXPIRED when the token has expired', async () => {
+    it('should throw INVALID_RESET_TOKEN when the stored value is the plaintext token (DB holds the hash)', async () => {
       usersService.findByEmail.mockResolvedValue(
         makeUserEntity({
           resetPasswordToken: dto.token,
+          resetPasswordExpiresAt: new Date(Date.now() + 60 * 60 * 1000),
+        }),
+      );
+
+      await expect(service.resetPassword(dto)).rejects.toMatchObject({
+        response: { errorCode: ErrorCode.INVALID_RESET_TOKEN },
+      });
+    });
+
+    it('should throw RESET_TOKEN_EXPIRED when the token has expired', async () => {
+      usersService.findByEmail.mockResolvedValue(
+        makeUserEntity({
+          resetPasswordToken: cryptoUtil.hashToken(dto.token),
           resetPasswordExpiresAt: new Date(Date.now() - 1000),
         }),
       );
@@ -700,7 +881,7 @@ describe('AuthService', () => {
     it('should reset the password, revoke all sessions and return a success message', async () => {
       const user = makeUserEntity({
         id: 7,
-        resetPasswordToken: dto.token,
+        resetPasswordToken: cryptoUtil.hashToken(dto.token),
         resetPasswordExpiresAt: new Date(Date.now() + 60 * 60 * 1000),
       });
       usersService.findByEmail.mockResolvedValue(user);
@@ -777,6 +958,7 @@ describe('AuthService', () => {
       tokenService.signAccessToken.mockResolvedValue('new-access');
       tokenService.signRefreshToken.mockResolvedValue('new-refresh');
       tokenService.getTokenExpiresAt.mockReturnValue(newExpiresAt);
+      refreshTokenRepository.rotate.mockResolvedValue(true);
 
       const result = await service.refreshToken('rt');
 
@@ -793,6 +975,88 @@ describe('AuthService', () => {
       expect(result).toEqual({
         accessToken: 'new-access',
         refreshToken: 'new-refresh',
+      });
+    });
+
+    describe('stale token (session no longer active)', () => {
+      const payload = makeJwtPayload({ userId: 8 });
+      const user = makeUserEntity({ id: 8, isActive: true });
+
+      beforeEach(() => {
+        tokenService.verifyRefreshToken.mockResolvedValue(payload);
+        tokenService.hashToken.mockReturnValue('old-hash');
+        refreshTokenRepository.findActiveByHash.mockResolvedValue(null);
+        usersService.findByIdForAuth.mockResolvedValue(user);
+        tokenService.signAccessToken.mockResolvedValue('grace-access');
+      });
+
+      it('should hand out only a new access token when the session was rotated moments ago (two tabs racing)', async () => {
+        refreshTokenRepository.findByHash.mockResolvedValue({
+          id: 55,
+          userId: 8,
+          revokedAt: new Date(Date.now() - 5_000),
+          replacedByTokenHash: 'new-hash',
+        } as never);
+
+        const result = await service.refreshToken('rt');
+
+        expect(result).toEqual({ accessToken: 'grace-access' });
+        expect(result).not.toHaveProperty('refreshToken');
+        expect(refreshTokenRepository.rotate).not.toHaveBeenCalled();
+        expect(refreshTokenRepository.revokeAllForUser).not.toHaveBeenCalled();
+      });
+
+      it('should treat a token rotated long ago as stolen: revoke every session, end sockets and reject', async () => {
+        refreshTokenRepository.findByHash.mockResolvedValue({
+          id: 55,
+          userId: 8,
+          revokedAt: new Date(Date.now() - 10 * 60 * 1000),
+          replacedByTokenHash: 'new-hash',
+        } as never);
+
+        await expect(service.refreshToken('rt')).rejects.toMatchObject({
+          status: HttpStatus.UNAUTHORIZED,
+          response: { errorCode: ErrorCode.INVALID_TOKEN },
+        });
+        expect(refreshTokenRepository.revokeAllForUser).toHaveBeenCalledWith(8);
+        expect(eventEmitter.emit).toHaveBeenCalledWith(
+          NOTIFICATION_EVENTS.USER_SESSION_ENDED,
+          { userId: 8, reason: 'LOGGED_OUT' },
+        );
+        expect(tokenService.signAccessToken).not.toHaveBeenCalled();
+      });
+
+      it('should reject a session revoked by logout (no replacement) without touching other sessions', async () => {
+        refreshTokenRepository.findByHash.mockResolvedValue({
+          id: 55,
+          userId: 8,
+          revokedAt: new Date(Date.now() - 5_000),
+          replacedByTokenHash: null,
+        } as never);
+
+        await expect(service.refreshToken('rt')).rejects.toMatchObject({
+          response: { errorCode: ErrorCode.INVALID_TOKEN },
+        });
+        expect(refreshTokenRepository.revokeAllForUser).not.toHaveBeenCalled();
+      });
+
+      it('should fall back to the grace path when rotate loses the race after the active lookup', async () => {
+        refreshTokenRepository.findActiveByHash.mockResolvedValue({
+          id: 55,
+        } as never);
+        tokenService.signRefreshToken.mockResolvedValue('new-refresh');
+        tokenService.getTokenExpiresAt.mockReturnValue(new Date());
+        refreshTokenRepository.rotate.mockResolvedValue(false);
+        refreshTokenRepository.findByHash.mockResolvedValue({
+          id: 55,
+          userId: 8,
+          revokedAt: new Date(),
+          replacedByTokenHash: 'winner-hash',
+        } as never);
+
+        const result = await service.refreshToken('rt');
+
+        expect(result).toEqual({ accessToken: 'grace-access' });
       });
     });
   });

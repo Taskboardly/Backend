@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
+  DeleteObjectCommand,
   GetObjectCommand,
   PutObjectCommand,
   S3Client,
@@ -151,6 +152,31 @@ export class StorageService {
   withAvatarUrl<T extends { avatar: string | null } | null>(user: T): T {
     if (!user) return user;
     return { ...user, avatar: this.toPublicUrl(user.avatar) };
+  }
+
+  /** Key do storage này quản lý (không phải URL ngoài như ảnh hồ sơ Google). */
+  isStoredKey(key: string | null | undefined): key is string {
+    return (
+      !!key &&
+      !GOOGLE_PICTURE_URL.test(key) &&
+      !/^[a-z][a-z0-9+.-]*:/i.test(key)
+    );
+  }
+
+  /**
+   * Xoá file thật theo key, gọi SAU khi bản ghi tham chiếu đã bị gỡ (soft
+   * delete attachment, thay avatar). Không xoá thì file mồ côi tích dần trên
+   * đĩa dùng chung với Postgres. Local: bỏ qua nếu file đã không còn.
+   */
+  async delete(key: string): Promise<void> {
+    if (this.driver === 's3') {
+      await this.getS3Client().send(
+        new DeleteObjectCommand({ Bucket: this.s3Options.bucket, Key: key }),
+      );
+      return;
+    }
+
+    await rm(join(this.uploadDir, key), { force: true });
   }
 
   private async uploadToS3(

@@ -41,13 +41,6 @@ export class CommentsRepository {
     });
   }
 
-  findActiveOwnershipById(id: number) {
-    return this.prisma.comment.findFirst({
-      where: { id, deletedAt: null },
-      select: { id: true, userId: true },
-    });
-  }
-
   async findByCard(cardId: number, query: ListCommentsQueryDto) {
     const skip = Math.max(query.skip ?? 0, 0);
     const take = Math.max(query.limit ?? 20, 1);

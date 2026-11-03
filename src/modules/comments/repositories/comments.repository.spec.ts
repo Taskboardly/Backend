@@ -33,25 +33,6 @@ describe('CommentsRepository', () => {
     });
   });
 
-  describe('findActiveOwnershipById', () => {
-    it('should query by id with deletedAt null and a minimal select', async () => {
-      await repository.findActiveOwnershipById(5);
-
-      expect(prisma.comment.findFirst).toHaveBeenCalledWith({
-        where: { id: 5, deletedAt: null },
-        select: { id: true, userId: true },
-      });
-    });
-
-    it('should return null when no active comment is found', async () => {
-      prisma.comment.findFirst.mockResolvedValue(null);
-
-      const result = await repository.findActiveOwnershipById(5);
-
-      expect(result).toBeNull();
-    });
-  });
-
   describe('findByCard', () => {
     it('should use skip=0 and limit=20 defaults when query values are absent', async () => {
       prisma.$transaction.mockImplementation(

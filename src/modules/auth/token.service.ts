@@ -1,7 +1,7 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService, JwtSignOptions } from '@nestjs/jwt';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { JwtPayload } from '@/types/jwt-payload.type';
 import { BusinessException } from '@common/exceptions/business.exception';
 import { ErrorCode } from '@common/exceptions/error-code';
@@ -20,7 +20,12 @@ export class TokenService {
   }
 
   signRefreshToken(payload: TokenPayload): Promise<string> {
-    return this.jwtService.signAsync(payload, this.getRefreshTokenOptions());
+    // `jti` ngẫu nhiên: hai refresh token ký trong cùng một giây cho cùng user
+    // (login 2 lần, 2 tab refresh) sẽ khác nhau — không trùng `tokenHash` unique.
+    return this.jwtService.signAsync(
+      { ...payload, jti: randomUUID() },
+      this.getRefreshTokenOptions(),
+    );
   }
 
   verifyRefreshToken(token: string): Promise<JwtPayload> {

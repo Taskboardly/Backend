@@ -15,6 +15,7 @@ import {
   titleFromContent,
 } from './ai-conversations.service';
 import { AiBoardContextService } from './board-context.service';
+import { AiQuotaService } from './ai-quota.service';
 import { BlockRecorder } from './block-recorder';
 import { AiAppliedActionDto, AiChatRequestDto } from './dto/ai-chat.dto';
 import {
@@ -87,6 +88,7 @@ export class AiChatService {
     private readonly boardContextService: AiBoardContextService,
     private readonly conversations: AiConversationsService,
     private readonly llm: LlmProvider,
+    private readonly quota: AiQuotaService,
   ) {}
 
   /**
@@ -101,6 +103,9 @@ export class AiChatService {
       dto.boardId,
       user.userId,
     );
+
+    // Sau kiểm quyền (người ngoài board không tiêu hạn mức), trước khi gọi LLM.
+    await this.quota.consume(user.userId);
 
     const conversation = dto.conversationId
       ? await this.conversations.getOwned(
