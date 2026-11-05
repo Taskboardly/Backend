@@ -5,6 +5,7 @@ import { PaginatedResponse } from '@common/dto/response.dto';
 import { PaginationQueryDto } from '@common/dto/pagination-query.dto';
 import {
   hashPassword,
+  hashToken,
   generateRandomToken,
   comparePassword,
 } from '@common/utils/crypto.util';
@@ -15,6 +16,9 @@ import { StorageService } from '@shared/storage/storage.service';
 import { UserEntity } from './entities/user.entity';
 import { UserResponseDto } from './dto/user-response.dto';
 import { UsersRepository } from './repositories/users.repository';
+
+/** Link xác minh email sống 24h; cũng là maxAge cookie `verifySession` (AuthController). */
+export const VERIFY_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
 
 type CreateUserFromGoogleData = {
   email: string;
@@ -52,8 +56,42 @@ export class UsersService {
       displayName: dto.displayName,
       password,
       phone: dto.phone,
-      verifyToken: generateRandomToken(),
     });
+  }
+
+  /**
+   * Đăng ký lại lên tài khoản CHƯA xác minh: ghi đè tên/mật khẩu/số điện thoại,
+   * bỏ Google ID và huỷ token xác minh cũ. Chủ email có thể đăng ký sau khi kẻ
+   * khác đã "đặt chỗ" email này với mật khẩu của họ — mọi thông tin đăng nhập
+   * cũ phải vô hiệu. Trả null nếu tài khoản vừa được kích hoạt trong lúc đó.
+   */
+  async replaceRegistration(
+    id: number,
+    dto: CreateUserDto,
+  ): Promise<UserEntity | null> {
+    const password = await hashPassword(dto.password);
+
+    return this.usersRepository.replaceRegistration(id, {
+      displayName: dto.displayName,
+      password,
+      phone: dto.phone,
+    });
+  }
+
+  /**
+   * Cấp token xác minh mới: DB chỉ giữ hash + hạn, plaintext trả về để ghép
+   * vào link trong mail. Mỗi lần gửi mail là một token mới → link cũ vô hiệu.
+   */
+  async issueVerifyToken(id: number): Promise<string> {
+    const token = generateRandomToken();
+    const expiresAt = new Date(Date.now() + VERIFY_TOKEN_TTL_MS);
+    await this.usersRepository.issueVerifyToken(
+      id,
+      hashToken(token),
+      expiresAt,
+    );
+
+    return token;
   }
 
   /**
@@ -68,7 +106,6 @@ export class UsersService {
       password: null,
       avatar: data.avatar,
       googleId: data.googleId,
-      verifyToken: generateRandomToken(),
     });
   }
 
@@ -89,9 +126,7 @@ export class UsersService {
   ): Promise<UserEntity> {
     const user = await this.usersRepository.linkGoogleAccount(id, {
       ...data,
-      ...(options.resetCredentials
-        ? { resetCredentials: { verifyToken: generateRandomToken() } }
-        : {}),
+      ...(options.resetCredentials ? { resetCredentials: true } : {}),
     });
 
     if (!user) {
@@ -220,7 +255,12 @@ export class UsersService {
     token: string,
     expiresAt: Date,
   ): Promise<void> {
-    return this.usersRepository.setResetPasswordToken(id, token, expiresAt);
+    // Chỉ lưu hash; plaintext đi trong mail (AuthService so lại bằng hashToken).
+    return this.usersRepository.setResetPasswordToken(
+      id,
+      hashToken(token),
+      expiresAt,
+    );
   }
 
   async resetPassword(id: number, newPassword: string): Promise<void> {

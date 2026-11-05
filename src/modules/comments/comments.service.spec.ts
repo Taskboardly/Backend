@@ -4,6 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import { CommentType } from '@prisma/client';
 import { mock, MockProxy } from 'jest-mock-extended';
 import { NOTIFICATION_EVENTS } from '@modules/notifications/notification-events';
 import { CardsService } from '@modules/cards/cards.service';
@@ -219,6 +220,40 @@ describe('CommentsService', () => {
       expect(commentsRepository.update).not.toHaveBeenCalled();
     });
 
+    it('should refuse to edit a SYSTEM (card history) comment', async () => {
+      const user = makeJwtPayload({ userId: 1 });
+      commentsRepository.findActiveById.mockResolvedValue(
+        makeCommentRecord({ id: 5, userId: 1, type: CommentType.SYSTEM }),
+      );
+
+      await expect(
+        service.update(user, 5, { content: 'Rewritten history' }),
+      ).rejects.toThrow(
+        new ForbiddenException('System comments cannot be modified'),
+      );
+      expect(commentsRepository.update).not.toHaveBeenCalled();
+    });
+
+    it('should re-check that the owner can still contribute to the board before editing', async () => {
+      const user = makeJwtPayload({ userId: 1 });
+      commentsRepository.findActiveById.mockResolvedValue(
+        makeCommentRecord({ id: 5, userId: 1, cardId: 9 }),
+      );
+      cardsService.ensureCardAccessible.mockRejectedValue(
+        new NotFoundException('Card not found'),
+      );
+
+      await expect(
+        service.update(user, 5, { content: 'Updated' }),
+      ).rejects.toThrow(NotFoundException);
+      expect(cardsService.ensureCardAccessible).toHaveBeenCalledWith(
+        user,
+        9,
+        BOARD_CONTRIBUTOR_ROLES,
+      );
+      expect(commentsRepository.update).not.toHaveBeenCalled();
+    });
+
     it('should update and return the mapped response when the user owns the comment', async () => {
       const user = makeJwtPayload({ userId: 1 });
       const existing = makeCommentRecord({ id: 5, userId: 1, content: 'Old' });
@@ -328,7 +363,7 @@ describe('CommentsService', () => {
   describe('remove', () => {
     it('should throw NotFoundException when the comment does not exist', async () => {
       const user = makeJwtPayload();
-      commentsRepository.findActiveOwnershipById.mockResolvedValue(null);
+      commentsRepository.findActiveById.mockResolvedValue(null);
 
       await expect(service.remove(user, 1)).rejects.toThrow(
         new NotFoundException('Comment not found'),
@@ -338,10 +373,9 @@ describe('CommentsService', () => {
 
     it('should throw ForbiddenException when the comment belongs to another user', async () => {
       const user = makeJwtPayload({ userId: 1 });
-      commentsRepository.findActiveOwnershipById.mockResolvedValue({
-        id: 5,
-        userId: 2,
-      });
+      commentsRepository.findActiveById.mockResolvedValue(
+        makeCommentRecord({ id: 5, userId: 2 }),
+      );
 
       await expect(service.remove(user, 5)).rejects.toThrow(
         new ForbiddenException('You can only modify your own comments'),
@@ -349,12 +383,42 @@ describe('CommentsService', () => {
       expect(commentsRepository.softDelete).not.toHaveBeenCalled();
     });
 
+    it('should refuse to delete a SYSTEM (card history) comment even for the user it is attributed to', async () => {
+      const user = makeJwtPayload({ userId: 1 });
+      commentsRepository.findActiveById.mockResolvedValue(
+        makeCommentRecord({ id: 5, userId: 1, type: CommentType.SYSTEM }),
+      );
+
+      await expect(service.remove(user, 5)).rejects.toThrow(
+        new ForbiddenException('System comments cannot be modified'),
+      );
+      expect(commentsRepository.softDelete).not.toHaveBeenCalled();
+      expect(cardsService.ensureCardAccessible).not.toHaveBeenCalled();
+    });
+
+    it('should re-check board access and refuse when the owner is no longer a contributor', async () => {
+      const user = makeJwtPayload({ userId: 1 });
+      commentsRepository.findActiveById.mockResolvedValue(
+        makeCommentRecord({ id: 5, userId: 1, cardId: 9 }),
+      );
+      cardsService.ensureCardAccessible.mockRejectedValue(
+        new ForbiddenException('Insufficient board permission'),
+      );
+
+      await expect(service.remove(user, 5)).rejects.toThrow(ForbiddenException);
+      expect(cardsService.ensureCardAccessible).toHaveBeenCalledWith(
+        user,
+        9,
+        BOARD_CONTRIBUTOR_ROLES,
+      );
+      expect(commentsRepository.softDelete).not.toHaveBeenCalled();
+    });
+
     it('should soft delete and return the delete message when the user owns the comment', async () => {
       const user = makeJwtPayload({ userId: 1 });
-      commentsRepository.findActiveOwnershipById.mockResolvedValue({
-        id: 5,
-        userId: 1,
-      });
+      commentsRepository.findActiveById.mockResolvedValue(
+        makeCommentRecord({ id: 5, userId: 1 }),
+      );
       commentsRepository.softDelete.mockResolvedValue({ id: 5 });
 
       const result = await service.remove(user, 5);
@@ -455,10 +519,6 @@ describe('CommentsService', () => {
       const record = makeCommentRecord({ id: 5, userId: 7, content: 'old' });
       commentsRepository.findActiveById.mockResolvedValue(record);
       commentsRepository.update.mockResolvedValue(undefined as never);
-      commentsRepository.findActiveOwnershipById.mockResolvedValue({
-        id: 5,
-        userId: 7,
-      } as any);
       commentsRepository.softDelete.mockResolvedValue(undefined as never);
 
       await service.update(user, 5, { content: 'new' });

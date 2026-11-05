@@ -1,5 +1,10 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { HttpStatus, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  HttpStatus,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { BusinessException } from '@common/exceptions/business.exception';
 import { ErrorCode } from '@common/exceptions/error-code';
@@ -35,6 +40,7 @@ const DOWNLOAD_LINK_WINDOW_SECONDS = 60 * 60;
 
 @Injectable()
 export class AttachmentsService {
+  private readonly logger = new Logger(AttachmentsService.name);
   /** Khoá HMAC riêng cho link tải, dẫn xuất từ JWT access secret (không cần env mới). */
   private readonly linkKey: Buffer;
 
@@ -115,12 +121,45 @@ export class AttachmentsService {
 
   async removeFromComment(commentId: number, ids?: number[]): Promise<void> {
     if (!ids || ids.length === 0) return;
+    const removed = await this.attachmentsRepository.findActiveKeysForComment(
+      commentId,
+      ids,
+    );
     await this.attachmentsRepository.softDeleteForComment(commentId, ids);
+    await this.deleteStoredFiles(removed);
   }
 
   async removeFromCard(cardId: number, ids?: number[]): Promise<void> {
     if (!ids || ids.length === 0) return;
+    const removed = await this.attachmentsRepository.findActiveKeysForCard(
+      cardId,
+      ids,
+    );
     await this.attachmentsRepository.softDeleteForCard(cardId, ids);
+    await this.deleteStoredFiles(removed);
+  }
+
+  /**
+   * Bản ghi đã soft-delete thì không tải được nữa (mọi truy vấn lọc deletedAt),
+   * giữ file thật chỉ tốn chỗ trên đĩa dùng chung với Postgres → xoá luôn.
+   * Lỗi xoá file không làm hỏng request (file mồ côi vô hại, chỉ tốn chỗ): log.
+   */
+  private async deleteStoredFiles(
+    rows: Array<{ id: number; fileKey: string }>,
+  ): Promise<void> {
+    await Promise.all(
+      rows.map(async (row) => {
+        try {
+          await this.storageService.delete(row.fileKey);
+        } catch (error) {
+          this.logger.warn(
+            `Could not delete stored file of attachment ${row.id}: ${
+              error instanceof Error ? error.message : String(error)
+            }`,
+          );
+        }
+      }),
+    );
   }
 
   /**

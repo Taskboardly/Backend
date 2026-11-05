@@ -4,6 +4,7 @@ import {
   ApiBearerAuth,
   ApiConflictResponse,
   ApiCookieAuth,
+  ApiForbiddenResponse,
   ApiNotAcceptableResponse,
   ApiNotFoundResponse,
   ApiOperation,
@@ -113,7 +114,10 @@ export function ApiVerifyAccountDocs() {
       summary: 'Verify account',
       description:
         'Activate a registered account using email and token, then sign the user in: ' +
-        'set the refresh-token cookie and return the user with an access token.',
+        'set the refresh-token cookie and return the user with an access token. ' +
+        'Links expire after 24h. When the link is opened in a browser other than the one ' +
+        'that registered (no `verifySession` cookie) and the account has a password, the ' +
+        'request must include `password`; otherwise 403 VERIFICATION_PASSWORD_REQUIRED.',
     }),
     ApiItemResponse(LoginResponseDto, {
       description: 'Account verified and signed in.',
@@ -122,12 +126,21 @@ export function ApiVerifyAccountDocs() {
       description: 'Invalid verify-account payload.',
       type: ApiErrorResponseDto,
     }),
+    ApiUnauthorizedResponse({
+      description: 'Password supplied from another browser does not match.',
+      type: ApiErrorResponseDto,
+    }),
+    ApiForbiddenResponse({
+      description:
+        'VERIFICATION_PASSWORD_REQUIRED: opened in another browser, resend with `password`.',
+      type: ApiErrorResponseDto,
+    }),
     ApiNotFoundResponse({
       description: 'User not found.',
       type: ApiErrorResponseDto,
     }),
     ApiNotAcceptableResponse({
-      description: 'User already verified or token is invalid.',
+      description: 'User already verified, token is invalid or has expired.',
       type: ApiErrorResponseDto,
     }),
   );

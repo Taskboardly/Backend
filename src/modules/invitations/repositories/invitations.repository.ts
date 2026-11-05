@@ -109,13 +109,6 @@ export class InvitationsRepository {
     });
   }
 
-  findById(invitationId: number): Promise<InvitationRecord | null> {
-    return this.prisma.boardInvitation.findUnique({
-      where: { id: invitationId },
-      select: invitationSelect,
-    });
-  }
-
   findByToken(token: string): Promise<InvitationRecord | null> {
     return this.prisma.boardInvitation.findFirst({
       where: {

@@ -25,7 +25,13 @@ type CreateUserData = {
   phone?: string;
   avatar?: string | null;
   googleId?: string | null;
-  verifyToken: string;
+};
+
+/** Ghi đè đăng ký lên tài khoản chưa xác minh (xem UsersService.replaceRegistration). */
+type ReplaceRegistrationData = {
+  displayName?: string;
+  password: string;
+  phone?: string;
 };
 
 type LinkGoogleAccountData = {
@@ -35,9 +41,9 @@ type LinkGoogleAccountData = {
   /**
    * Tài khoản chưa xác minh có thể do người khác đăng ký trước bằng email này.
    * Google đã xác minh email nên người đang đăng nhập mới là chủ: bỏ mật khẩu cũ
-   * và cấp verifyToken mới để link trong mail cũ vô hiệu.
+   * và huỷ verifyToken để link trong mail cũ vô hiệu (mail mới cấp token mới).
    */
-  resetCredentials?: { verifyToken: string };
+  resetCredentials?: boolean;
 };
 
 type UpdateUserData = Partial<
@@ -108,21 +114,70 @@ export class UsersRepository extends BasePrismaRepository<
     return user ? this.toEntity(user) : null;
   }
 
-  async verifyAccount(id: number, token: string): Promise<UserEntity | null> {
-    const existing = await this.delegate.findFirst({
-      where: { id, verifyToken: token },
+  /**
+   * Kích hoạt tài khoản khi hash token khớp. Dùng updateMany có điều kiện để
+   * hai request verify song song cùng link chỉ một request tiêu thụ được token.
+   */
+  async verifyAccount(
+    id: number,
+    tokenHash: string,
+  ): Promise<UserEntity | null> {
+    const { count } = await this.delegate.updateMany({
+      where: { id, verifyToken: tokenHash, isActive: false },
+      data: { isActive: true, verifyToken: null, verifyTokenExpiresAt: null },
     });
 
-    if (!existing) {
+    if (count === 0) {
       return null;
     }
 
-    const user = await this.delegate.update({
+    const user = await this.delegate.findUnique({ where: { id } });
+
+    return user ? this.toEntity(user) : null;
+  }
+
+  /** Lưu hash token xác minh mới (mỗi lần gửi mail là một token mới, link cũ vô hiệu). */
+  async issueVerifyToken(
+    id: number,
+    tokenHash: string,
+    expiresAt: Date,
+  ): Promise<void> {
+    await this.delegate.update({
       where: { id },
-      data: { isActive: true, verifyToken: null },
+      data: { verifyToken: tokenHash, verifyTokenExpiresAt: expiresAt },
+    });
+  }
+
+  /**
+   * Ghi đè thông tin đăng ký lên tài khoản CHƯA kích hoạt: mật khẩu/Google ID
+   * cũ bỏ hết, token xác minh huỷ (caller cấp token mới khi gửi mail).
+   * Trả null nếu tài khoản vừa được kích hoạt trong lúc đó.
+   */
+  async replaceRegistration(
+    id: number,
+    data: ReplaceRegistrationData,
+  ): Promise<UserEntity | null> {
+    const { count } = await this.delegate.updateMany({
+      where: { id, isActive: false, deletedAt: null },
+      data: {
+        ...omitUndefined({
+          displayName: data.displayName?.trim() || undefined,
+          phone: data.phone,
+        }),
+        password: data.password,
+        googleId: null,
+        verifyToken: null,
+        verifyTokenExpiresAt: null,
+      },
     });
 
-    return this.toEntity(user);
+    if (count === 0) {
+      return null;
+    }
+
+    const user = await this.delegate.findUnique({ where: { id } });
+
+    return user ? this.toEntity(user) : null;
   }
 
   async createUser(data: CreateUserData): Promise<UserEntity> {
@@ -140,7 +195,6 @@ export class UsersRepository extends BasePrismaRepository<
           password: data.password,
           phone: data.phone ?? null,
           googleId: data.googleId ?? null,
-          verifyToken: data.verifyToken,
           isActive: false,
         },
       });
@@ -220,7 +274,7 @@ export class UsersRepository extends BasePrismaRepository<
           ? { avatar: data.avatar }
           : {}),
         ...(data.resetCredentials
-          ? { password: null, verifyToken: data.resetCredentials.verifyToken }
+          ? { password: null, verifyToken: null, verifyTokenExpiresAt: null }
           : {}),
       },
     });
@@ -288,6 +342,7 @@ export class UsersRepository extends BasePrismaRepository<
       phone: user.phone,
       googleId: user.googleId,
       verifyToken: user.verifyToken,
+      verifyTokenExpiresAt: user.verifyTokenExpiresAt,
       resetPasswordToken: user.resetPasswordToken,
       resetPasswordExpiresAt: user.resetPasswordExpiresAt,
       isActive: user.isActive,

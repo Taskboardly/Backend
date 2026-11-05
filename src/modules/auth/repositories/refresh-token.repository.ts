@@ -34,30 +34,53 @@ export class RefreshTokenRepository {
     });
   }
 
+  /** Session theo hash bất kể trạng thái — để phân biệt "đã xoay" với "đã logout / không tồn tại". */
+  findByHash(
+    userId: number,
+    tokenHash: string,
+  ): Promise<RefreshTokenSession | null> {
+    return this.prisma.refreshTokenSession.findFirst({
+      where: { userId, tokenHash },
+    });
+  }
+
+  /**
+   * Xoay token có điều kiện: chỉ revoke + tạo session mới khi session cũ CÒN
+   * sống. Hai request refresh song song cùng cookie → chỉ một request xoay
+   * được (trả true), request kia nhận false để AuthService xử lý theo khoảng
+   * ân hạn thay vì cấp thêm một cặp token nữa.
+   */
   async rotate(input: {
     sessionId: number;
     userId: number;
     newTokenHash: string;
     newExpiresAt: Date;
-  }): Promise<void> {
+  }): Promise<boolean> {
     const now = new Date();
 
-    await this.prisma.$transaction([
-      this.prisma.refreshTokenSession.update({
-        where: { id: input.sessionId },
+    return this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.refreshTokenSession.updateMany({
+        where: { id: input.sessionId, revokedAt: null },
         data: {
           revokedAt: now,
           replacedByTokenHash: input.newTokenHash,
         },
-      }),
-      this.prisma.refreshTokenSession.create({
+      });
+
+      if (count === 0) {
+        return false;
+      }
+
+      await tx.refreshTokenSession.create({
         data: {
           userId: input.userId,
           tokenHash: input.newTokenHash,
           expiresAt: input.newExpiresAt,
         },
-      }),
-    ]);
+      });
+
+      return true;
+    });
   }
 
   /** Trả userId của session vừa revoke; null nếu hash không tồn tại hoặc đã revoke (để AuthService quyết định emit user.session-ended). */
@@ -79,11 +102,21 @@ export class RefreshTokenRepository {
     return { userId: session.userId };
   }
 
-  async revokeAllForUser(userId: number): Promise<void> {
+  /**
+   * Thu hồi mọi session còn sống của user. `exceptTokenHash` giữ lại đúng một
+   * session (phiên đang dùng khi đổi mật khẩu) để người đổi không bị đăng xuất.
+   */
+  async revokeAllForUser(
+    userId: number,
+    options: { exceptTokenHash?: string } = {},
+  ): Promise<void> {
     await this.prisma.refreshTokenSession.updateMany({
       where: {
         userId,
         revokedAt: null,
+        ...(options.exceptTokenHash
+          ? { tokenHash: { not: options.exceptTokenHash } }
+          : {}),
       },
       data: {
         revokedAt: new Date(),

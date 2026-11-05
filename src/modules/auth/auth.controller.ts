@@ -16,6 +16,7 @@ import { RateLimit } from '@common/decorators/rate-limit.decorator';
 import { GoogleAuthStatus } from '@common/enums/google-auth-status.enum';
 import { JwtPayload } from '@/types/jwt-payload.type';
 import { VerifyAccountDto } from '@modules/users/dto/verify-account.dto';
+import { VERIFY_TOKEN_TTL_MS } from '@modules/users/users.service';
 import { AuthService } from './auth.service';
 import {
   ApiAuthControllerDocs,
@@ -36,6 +37,12 @@ import { RegisterDto } from './dto/register.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
 
 const COOKIE_MAX_AGE = 14 * 24 * 60 * 60 * 1000;
+
+/**
+ * Cookie đánh dấu trình duyệt đã đăng ký (giá trị từ AuthService.buildVerifySession).
+ * Có nó thì link xác minh cấp phiên luôn; không có thì phải nhập mật khẩu.
+ */
+const VERIFY_SESSION_COOKIE = 'verifySession';
 
 type AuthTokenPair = {
   accessToken: string;
@@ -77,8 +84,18 @@ export class AuthController {
   @RateLimit(5)
   @HttpCode(HttpStatus.CREATED)
   @Post('register')
-  register(@Body() dto: RegisterDto) {
-    return this.authService.register(dto);
+  async register(
+    @Body() dto: RegisterDto,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const { user, verifySession } = await this.authService.register(dto);
+
+    response.cookie(VERIFY_SESSION_COOKIE, verifySession, {
+      ...getCookieOptions(),
+      maxAge: VERIFY_TOKEN_TTL_MS,
+    });
+
+    return user;
   }
 
   @ApiLoginDocs()
@@ -123,12 +140,18 @@ export class AuthController {
   @Post('verify-account')
   async verifyAccount(
     @Body() dto: VerifyAccountDto,
+    @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ) {
+    const verifySession =
+      typeof request.cookies?.[VERIFY_SESSION_COOKIE] === 'string'
+        ? request.cookies[VERIFY_SESSION_COOKIE]
+        : undefined;
     // Xác minh xong là có phiên luôn: set cookie như login để FE vào thẳng dashboard.
-    const result = await this.authService.verifyAccount(dto);
+    const result = await this.authService.verifyAccount(dto, { verifySession });
 
     this.setAuthCookies(response, result);
+    response.clearCookie(VERIFY_SESSION_COOKIE, getCookieOptions());
 
     return omitRefreshToken(result);
   }
@@ -192,7 +215,11 @@ export class AuthController {
         throw error;
       });
 
-    this.setAuthCookies(response, result);
+    // Không có refreshToken = chỉ cấp access token (thua cuộc đua refresh giữa
+    // hai tab): cookie đã mang token mới do request thắng set, không đụng vào.
+    if (result.refreshToken !== undefined) {
+      this.setAuthCookies(response, result as AuthTokenPair);
+    }
 
     return omitRefreshToken(result);
   }

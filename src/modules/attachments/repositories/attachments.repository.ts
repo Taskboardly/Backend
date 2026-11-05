@@ -51,6 +51,21 @@ export class AttachmentsRepository {
     });
   }
 
+  /** Key file của các attachment còn sống sắp bị gỡ — để xoá file thật sau soft delete. */
+  findActiveKeysForComment(commentId: number, ids: number[]) {
+    return this.prisma.attachment.findMany({
+      where: { id: { in: ids }, commentId, deletedAt: null },
+      select: { id: true, fileKey: true },
+    });
+  }
+
+  findActiveKeysForCard(cardId: number, ids: number[]) {
+    return this.prisma.attachment.findMany({
+      where: { id: { in: ids }, cardId, deletedAt: null },
+      select: { id: true, fileKey: true },
+    });
+  }
+
   findActiveWithBoardContext(id: number) {
     return this.prisma.attachment.findFirst({
       where: { id, deletedAt: null },

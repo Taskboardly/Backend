@@ -185,7 +185,7 @@ describe('UsersRepository', () => {
       });
     });
 
-    it('should clear the password and rotate the verify token when resetCredentials is given', async () => {
+    it('should clear the password and void the verify token when resetCredentials is given', async () => {
       const existing = makeRawRow({
         id: 7,
         avatar: 'https://cdn/own.png',
@@ -196,12 +196,12 @@ describe('UsersRepository', () => {
         ...existing,
         googleId: 'google-sub',
         password: null,
-        verifyToken: 'fresh-token',
+        verifyToken: null,
       });
 
       await repository.linkGoogleAccount(7, {
         googleId: 'google-sub',
-        resetCredentials: { verifyToken: 'fresh-token' },
+        resetCredentials: true,
       });
 
       expect(prisma.user.update).toHaveBeenCalledWith({
@@ -209,7 +209,8 @@ describe('UsersRepository', () => {
         data: {
           googleId: 'google-sub',
           password: null,
-          verifyToken: 'fresh-token',
+          verifyToken: null,
+          verifyTokenExpiresAt: null,
         },
       });
     });
@@ -227,31 +228,82 @@ describe('UsersRepository', () => {
   });
 
   describe('verifyAccount', () => {
-    it('should return null without updating when no user matches the id and token', async () => {
-      (prisma.user.findFirst as jest.Mock).mockResolvedValue(null);
+    it('should return null without reading the user when no unverified user matches the id and token hash', async () => {
+      (prisma.user.updateMany as jest.Mock).mockResolvedValue({ count: 0 });
 
-      const result = await repository.verifyAccount(1, 'bad-token');
+      const result = await repository.verifyAccount(1, 'bad-hash');
 
-      expect(prisma.user.findFirst).toHaveBeenCalledWith({
-        where: { id: 1, verifyToken: 'bad-token' },
+      // Tiêu thụ token bằng một updateMany có điều kiện: hai request song song
+      // cùng link thì chỉ một request kích hoạt được.
+      expect(prisma.user.updateMany).toHaveBeenCalledWith({
+        where: { id: 1, verifyToken: 'bad-hash', isActive: false },
+        data: { isActive: true, verifyToken: null, verifyTokenExpiresAt: null },
       });
-      expect(prisma.user.update).not.toHaveBeenCalled();
+      expect(prisma.user.findUnique).not.toHaveBeenCalled();
       expect(result).toBeNull();
     });
 
-    it('should activate the user and clear the verify token when found', async () => {
-      const existing = makeRawRow({ id: 1, verifyToken: 'valid-token' });
+    it('should activate the user, clear the token and return the fresh row when the hash matches', async () => {
       const updated = makeRawRow({ id: 1, isActive: true, verifyToken: null });
-      (prisma.user.findFirst as jest.Mock).mockResolvedValue(existing);
-      (prisma.user.update as jest.Mock).mockResolvedValue(updated);
+      (prisma.user.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue(updated);
 
-      const result = await repository.verifyAccount(1, 'valid-token');
+      const result = await repository.verifyAccount(1, 'valid-hash');
+
+      expect(prisma.user.findUnique).toHaveBeenCalledWith({ where: { id: 1 } });
+      expect(result).toEqual(updated);
+    });
+  });
+
+  describe('issueVerifyToken', () => {
+    it('should store the token hash and its expiry on the user', async () => {
+      const expiresAt = new Date('2026-11-04T00:00:00Z');
+
+      await repository.issueVerifyToken(5, 'token-hash', expiresAt);
 
       expect(prisma.user.update).toHaveBeenCalledWith({
-        where: { id: 1 },
-        data: { isActive: true, verifyToken: null },
+        where: { id: 5 },
+        data: { verifyToken: 'token-hash', verifyTokenExpiresAt: expiresAt },
+      });
+    });
+  });
+
+  describe('replaceRegistration', () => {
+    it('should overwrite the credentials only while the account is unverified and return the fresh row', async () => {
+      const updated = makeRawRow({
+        id: 9,
+        isActive: false,
+        password: 'new-hash',
+      });
+      (prisma.user.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
+      (prisma.user.findUnique as jest.Mock).mockResolvedValue(updated);
+
+      const result = await repository.replaceRegistration(9, {
+        displayName: '  Owner ',
+        password: 'new-hash',
+        phone: undefined,
+      });
+
+      expect(prisma.user.updateMany).toHaveBeenCalledWith({
+        where: { id: 9, isActive: false, deletedAt: null },
+        data: {
+          displayName: 'Owner',
+          password: 'new-hash',
+          googleId: null,
+          verifyToken: null,
+          verifyTokenExpiresAt: null,
+        },
       });
       expect(result).toEqual(updated);
+    });
+
+    it('should return null when the account was activated in the meantime', async () => {
+      (prisma.user.updateMany as jest.Mock).mockResolvedValue({ count: 0 });
+
+      await expect(
+        repository.replaceRegistration(9, { password: 'x' }),
+      ).resolves.toBeNull();
+      expect(prisma.user.findUnique).not.toHaveBeenCalled();
     });
   });
 
@@ -281,7 +333,6 @@ describe('UsersRepository', () => {
         displayName: '  New User  ',
         password: 'hashed',
         phone: '0123456789',
-        verifyToken: 'token',
       });
 
       expect(prisma.user.create).toHaveBeenCalledWith({
@@ -292,7 +343,6 @@ describe('UsersRepository', () => {
           password: 'hashed',
           phone: '0123456789',
           googleId: null,
-          verifyToken: 'token',
           isActive: false,
         },
       });
@@ -308,7 +358,6 @@ describe('UsersRepository', () => {
         password: null,
         avatar: 'https://lh3.googleusercontent.com/a/photo',
         googleId: 'google-sub',
-        verifyToken: 'token',
       });
 
       expect(prisma.user.create).toHaveBeenCalledWith({
@@ -319,7 +368,6 @@ describe('UsersRepository', () => {
           password: null,
           phone: null,
           googleId: 'google-sub',
-          verifyToken: 'token',
           isActive: false,
         },
       });
@@ -331,7 +379,6 @@ describe('UsersRepository', () => {
       const result = await repository.createUser({
         email: 'coded@example.com',
         password: 'hashed',
-        verifyToken: 'token',
       });
 
       expect(prisma.user.update).toHaveBeenCalledWith({
@@ -347,7 +394,6 @@ describe('UsersRepository', () => {
       await repository.createUser({
         email: 'jane@example.com',
         password: 'hashed',
-        verifyToken: 'token',
       });
 
       const insertArgs = prisma.user.create.mock.calls[0][0];
@@ -360,7 +406,6 @@ describe('UsersRepository', () => {
       await repository.createUser({
         email: 'jane@example.com',
         password: 'hashed',
-        verifyToken: 'token',
       });
 
       // Nếu tách ra ngoài transaction, lỗi giữa 2 bước sẽ để lại user không có mã.
@@ -373,7 +418,6 @@ describe('UsersRepository', () => {
       await repository.createUser({
         email: 'jane@example.com',
         password: 'hashed',
-        verifyToken: 'token',
       });
 
       expect(prisma.user.create).toHaveBeenCalledWith(
@@ -390,7 +434,6 @@ describe('UsersRepository', () => {
         email: 'jane@example.com',
         displayName: '   ',
         password: 'hashed',
-        verifyToken: 'token',
       });
 
       expect(prisma.user.create).toHaveBeenCalledWith(
@@ -406,7 +449,6 @@ describe('UsersRepository', () => {
       await repository.createUser({
         email: 'jane@example.com',
         password: 'hashed',
-        verifyToken: 'token',
       });
 
       expect(prisma.user.create).toHaveBeenCalledWith(

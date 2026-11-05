@@ -48,6 +48,20 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     await this.client.del(key);
   }
 
+  /**
+   * INCR rồi đặt TTL khi key vừa được tạo — bộ đếm theo cửa sổ thời gian tự
+   * dọn, không cần job xoá (dùng cho hạn mức AI theo user/ngày).
+   */
+  async incrementWithTtl(key: string, ttlSeconds: number): Promise<number> {
+    const value = await this.client.incr(key);
+
+    if (value === 1) {
+      await this.client.expire(key, ttlSeconds);
+    }
+
+    return value;
+  }
+
   ping(): Promise<string> {
     return this.client.ping();
   }

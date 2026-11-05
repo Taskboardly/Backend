@@ -4,7 +4,9 @@ import { mock, MockProxy } from 'jest-mock-extended';
 import { BusinessException } from '@common/exceptions/business.exception';
 import { ErrorCode } from '@common/exceptions/error-code';
 import { UsersService } from '@modules/users/users.service';
+import { RefreshTokenRepository } from '@modules/auth/repositories/refresh-token.repository';
 import { UploadedFile } from '@common/upload';
+import { hashToken } from '@common/utils/crypto.util';
 import { StorageService } from '@shared/storage/storage.service';
 import { MeService } from './me.service';
 import { MeProfileDto } from './dto/me-profile.dto';
@@ -19,13 +21,20 @@ describe('MeService', () => {
   let usersService: MockProxy<UsersService>;
   let storageService: MockProxy<StorageService>;
   let eventEmitter: MockProxy<EventEmitter2>;
+  let refreshTokenRepository: MockProxy<RefreshTokenRepository>;
 
   beforeEach(() => {
     usersService = mock<UsersService>();
     storageService = mockStorageService();
     eventEmitter = mock<EventEmitter2>();
     eventEmitter.emit.mockReturnValue(true);
-    service = new MeService(usersService, storageService, eventEmitter);
+    refreshTokenRepository = mock<RefreshTokenRepository>();
+    service = new MeService(
+      usersService,
+      storageService,
+      eventEmitter,
+      refreshTokenRepository,
+    );
   });
 
   describe('getProfile', () => {
@@ -108,6 +117,53 @@ describe('MeService', () => {
       });
     });
 
+    it('should revoke every other refresh session but keep the one that changed the password', async () => {
+      const user = makeJwtPayload({ userId: 4 });
+      usersService.changePassword.mockResolvedValue(undefined);
+
+      await service.changePassword(
+        user,
+        { currentPassword: 'old', newPassword: 'new-password' },
+        { currentRefreshToken: 'current-refresh-jwt' },
+      );
+
+      expect(refreshTokenRepository.revokeAllForUser).toHaveBeenCalledWith(4, {
+        exceptTokenHash: hashToken('current-refresh-jwt'),
+      });
+    });
+
+    it('should revoke all refresh sessions when the request carries no refresh cookie', async () => {
+      const user = makeJwtPayload({ userId: 4 });
+      usersService.changePassword.mockResolvedValue(undefined);
+
+      await service.changePassword(user, {
+        currentPassword: 'old',
+        newPassword: 'new-password',
+      });
+
+      expect(refreshTokenRepository.revokeAllForUser).toHaveBeenCalledWith(4, {
+        exceptTokenHash: undefined,
+      });
+    });
+
+    it('should not revoke sessions when the current password is wrong', async () => {
+      const user = makeJwtPayload({ userId: 4 });
+      usersService.changePassword.mockRejectedValue(
+        new BusinessException(
+          ErrorCode.INVALID_CURRENT_PASSWORD,
+          HttpStatus.BAD_REQUEST,
+        ),
+      );
+
+      await expect(
+        service.changePassword(user, {
+          currentPassword: 'wrong',
+          newPassword: 'new-password',
+        }),
+      ).rejects.toBeInstanceOf(BusinessException);
+      expect(refreshTokenRepository.revokeAllForUser).not.toHaveBeenCalled();
+    });
+
     it('should not emit when the current password is wrong', async () => {
       const user = makeJwtPayload({ userId: 13 });
       usersService.changePassword.mockRejectedValue(
@@ -135,6 +191,9 @@ describe('MeService', () => {
         mimetype: 'image/png',
         buffer: Buffer.from('fake-image'),
       } as UploadedFile;
+      usersService.findExistingById.mockResolvedValue(
+        makeUserEntity({ id: 7, avatar: null }),
+      );
       storageService.upload.mockResolvedValue({
         key: 'avatar-key.png',
         url: 'https://storage.example.com/avatar-key.png',
@@ -169,6 +228,58 @@ describe('MeService', () => {
           hasPassword: true,
         }),
       );
+      expect(storageService.delete).not.toHaveBeenCalled();
+    });
+
+    it('should delete the previous stored avatar file after replacing it', async () => {
+      const user = makeJwtPayload({ userId: 7 });
+      const file = {
+        originalname: 'avatar.png',
+        mimetype: 'image/png',
+        buffer: Buffer.from('fake-image'),
+      } as UploadedFile;
+      usersService.findExistingById.mockResolvedValue(
+        makeUserEntity({ id: 7, avatar: 'avatars/old.png' }),
+      );
+      storageService.upload.mockResolvedValue({
+        key: 'avatars/new.png',
+        url: 'https://storage.example.com/avatars/new.png',
+      });
+      usersService.updateProfile.mockResolvedValue(
+        makeUserEntity({ id: 7, avatar: 'avatars/new.png' }),
+      );
+      storageService.isStoredKey.mockReturnValue(true);
+
+      await service.uploadAvatar(user, file);
+
+      expect(storageService.delete).toHaveBeenCalledWith('avatars/old.png');
+    });
+
+    it('should leave a Google profile picture URL alone when replacing it', async () => {
+      const user = makeJwtPayload({ userId: 7 });
+      const file = {
+        originalname: 'avatar.png',
+        mimetype: 'image/png',
+        buffer: Buffer.from('fake-image'),
+      } as UploadedFile;
+      usersService.findExistingById.mockResolvedValue(
+        makeUserEntity({
+          id: 7,
+          avatar: 'https://lh3.googleusercontent.com/a/photo',
+        }),
+      );
+      storageService.upload.mockResolvedValue({
+        key: 'avatars/new.png',
+        url: 'https://storage.example.com/avatars/new.png',
+      });
+      usersService.updateProfile.mockResolvedValue(
+        makeUserEntity({ id: 7, avatar: 'avatars/new.png' }),
+      );
+      storageService.isStoredKey.mockReturnValue(false);
+
+      await service.uploadAvatar(user, file);
+
+      expect(storageService.delete).not.toHaveBeenCalled();
     });
   });
 });

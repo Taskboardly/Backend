@@ -78,7 +78,10 @@ model User {
   phone                  String?
   // `sub` của Google ID token; gắn khi đăng nhập/đăng ký bằng Google.
   googleId               String?   @unique(map: "uq_users_google_id") @map("google_id")
+  // Hash SHA-256 của token trong link xác minh (plaintext chỉ nằm trong mail); hết hạn sau 24h.
   verifyToken            String?   @map("verify_token")
+  verifyTokenExpiresAt   DateTime? @map("verify_token_expires_at")
+  // Hash SHA-256 của token đặt lại mật khẩu, sống 1 giờ.
   resetPasswordToken     String?   @map("reset_password_token")
   resetPasswordExpiresAt DateTime? @map("reset_password_expires_at")
   isActive               Boolean   @default(false) @map("is_active")

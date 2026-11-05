@@ -7,8 +7,10 @@ import {
   Patch,
   Post,
   Put,
+  Req,
   UploadedFile as UploadedFileParam,
 } from '@nestjs/common';
+import { Request } from 'express';
 import { CurrentUser } from '@common/decorators/current-user.decorator';
 import { JwtPayload } from '@/types/jwt-payload.type';
 import {
@@ -60,8 +62,15 @@ export class MeController {
   changePassword(
     @CurrentUser() user: JwtPayload,
     @Body() dto: ChangePasswordDto,
+    @Req() request: Request,
   ) {
-    return this.meService.changePassword(user, dto);
+    // Cookie refresh của phiên đang dùng: giữ lại phiên này, thu hồi các phiên khác.
+    const currentRefreshToken =
+      typeof request.cookies?.refreshToken === 'string'
+        ? request.cookies.refreshToken
+        : undefined;
+
+    return this.meService.changePassword(user, dto, { currentRefreshToken });
   }
 
   @ApiUploadAvatarDocs()
