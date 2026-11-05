@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { JwtPayload } from '@/types/jwt-payload.type';
 import { UploadedFile } from '@common/upload';
@@ -17,6 +17,8 @@ import { ChangePasswordDto } from './dto/change-password.dto';
 
 @Injectable()
 export class MeService {
+  private readonly logger = new Logger(MeService.name);
+
   constructor(
     private readonly usersService: UsersService,
     private readonly storageService: StorageService,
@@ -91,7 +93,17 @@ export class MeService {
       previous.avatar !== key &&
       this.storageService.isStoredKey(previous.avatar)
     ) {
-      await this.storageService.delete(previous.avatar);
+      // Avatar mới đã lưu xong: lỗi dọn file cũ không được làm hỏng request
+      // (file mồ côi vô hại, chỉ tốn chỗ) → chỉ log.
+      try {
+        await this.storageService.delete(previous.avatar);
+      } catch (error) {
+        this.logger.warn(
+          `Could not delete previous avatar of user ${user.userId}: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
     }
 
     return this.toProfile(entity);

@@ -150,15 +150,7 @@ export class CardsRepository {
     attachments: UploadedAttachmentData[] = [],
   ) {
     const card = await this.prisma.$transaction(async (tx) => {
-      const lastCard = await tx.card.findFirst({
-        where: {
-          columnId: dto.columnId,
-          deletedAt: null,
-        },
-        orderBy: { position: 'desc' },
-        select: { position: true },
-      });
-      const position = lastCard ? lastCard.position + 1 : 0;
+      const position = await this.getNextPosition(tx, dto.columnId);
 
       return tx.card.create({
         data: {
@@ -343,10 +335,17 @@ export class CardsRepository {
     return values && values.length > 0 ? { [field]: { in: values } } : {};
   }
 
+  /**
+   * Vị trí cuối cột. Khoá hàng column tới hết transaction để hai lần thêm card
+   * đồng thời vào cùng cột không cùng đọc một lastCard rồi nhận trùng position
+   * (không có unique index trên position). NO KEY UPDATE: tuần tự hoá các lần
+   * thêm với nhau mà không chặn kiểm tra khoá ngoại của transaction khác.
+   */
   private async getNextPosition(
     tx: Prisma.TransactionClient,
     columnId: number,
   ): Promise<number> {
+    await tx.$queryRaw`SELECT 1 FROM "columns" WHERE "id" = ${columnId} FOR NO KEY UPDATE`;
     const lastCard = await tx.card.findFirst({
       where: {
         columnId,

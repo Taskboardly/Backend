@@ -87,19 +87,25 @@ export class CardsService {
 
     // Giữ mã card trước để file vào đúng thư mục `attachments/<cardCode>/`, rồi
     // upload, rồi tạo card + attachment cùng lúc (nested write) — upload lỗi thì
-    // chưa có card nào được tạo, chỉ nhảy một số thứ tự.
+    // chưa có card nào được tạo, chỉ nhảy một số thứ tự (file đã lên được dọn).
     const reserved = await this.cardsRepository.reserveCardCode(dto.boardId);
     const prepared = await this.attachmentsService.uploadFiles(
       files,
       reserved.cardCode,
       user.userId,
     );
-    const card = await this.cardsRepository.create(
-      dto,
-      user.userId,
-      reserved,
-      prepared,
-    );
+    let card: CardRecord;
+    try {
+      card = await this.cardsRepository.create(
+        dto,
+        user.userId,
+        reserved,
+        prepared,
+      );
+    } catch (error) {
+      await this.attachmentsService.discardUploaded(prepared);
+      throw error;
+    }
 
     // Tự gán mình khi tạo → không emit (người tạo = actor, không còn ai cần biết).
     if (card.assigneeUserId !== null && card.assigneeUserId !== user.userId) {
@@ -160,7 +166,12 @@ export class CardsService {
 
     await this.cardsRepository.update(id, dto, nextColumnId !== card.columnId);
     await this.attachmentsService.removeFromCard(id, dto.removeAttachmentIds);
-    await this.attachmentsService.addFilesToCard(id, files, user.userId);
+    await this.attachmentsService.addFilesToCard(
+      id,
+      card.cardCode,
+      files,
+      user.userId,
+    );
 
     const updated = await this.cardsRepository.findActiveById(id);
     if (!updated) {

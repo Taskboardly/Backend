@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
-import { Injectable, Logger } from '@nestjs/common';
+import { mkdir, rm, stat, writeFile } from 'node:fs/promises';
+import { dirname, join, relative, resolve, sep } from 'node:path';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   DeleteObjectCommand,
@@ -54,7 +54,8 @@ const GOOGLE_PICTURE_URL = /^https:\/\/[a-z0-9.-]+\.googleusercontent\.com\//i;
 
 export type AccessTarget =
   | { type: 'redirect'; url: string }
-  | { type: 'local'; absolutePath: string };
+  /** `path` tương đối với `root`: gửi bằng `res.sendFile(path, { root })`. */
+  | { type: 'local'; root: string; path: string };
 
 type StorageDriver = 'local' | 's3';
 
@@ -242,10 +243,22 @@ export class StorageService {
       return { type: 'redirect', url };
     }
 
-    return {
-      type: 'local',
-      absolutePath: join(process.cwd(), this.uploadDir, key),
-    };
+    // Trả root + đường dẫn tương đối: sendFile chỉ xét phần tương đối nên
+    // không lọt ra ngoài thư mục upload và không vướng thư mục dấu chấm ở
+    // đường dẫn cha. File không còn trên đĩa → 404 thay vì lỗi 500 từ sendFile.
+    const root = resolve(this.uploadDir);
+    const absolutePath = resolve(root, key);
+    const isFile =
+      absolutePath.startsWith(`${root}${sep}`) &&
+      (await stat(absolutePath).then(
+        (stats) => stats.isFile(),
+        () => false,
+      ));
+    if (!isFile) {
+      throw new NotFoundException('File not found');
+    }
+
+    return { type: 'local', root, path: relative(root, absolutePath) };
   }
 
   private getS3Client(): S3Client {

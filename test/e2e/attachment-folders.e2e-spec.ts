@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { readdir, rm } from 'node:fs/promises';
-import { join, sep } from 'node:path';
+import { join } from 'node:path';
 import { INestApplication } from '@nestjs/common';
 import { BoardMemberRole, BoardType, StatusColor } from '@prisma/client';
 import request from 'supertest';
@@ -131,15 +131,6 @@ describe('Attachment folders (e2e)', () => {
     );
     expect(existsSync(join(UPLOAD_DIR, key))).toBe(true);
 
-    // res.sendFile từ chối đường dẫn có thư mục dấu chấm (chạy trong .worktrees/).
-    if (
-      process
-        .cwd()
-        .split(sep)
-        .some((part) => part.startsWith('.'))
-    )
-      return;
-
     // Chỉ lấy query: base + prefix của fileUrl theo env, còn app e2e cố định API.
     const { search } = new URL(card.attachments[0].fileUrl);
     const [attachment] = await prisma.attachment.findMany({
@@ -179,7 +170,7 @@ describe('Attachment folders (e2e)', () => {
     );
   });
 
-  it('never hands out the same code to cards created concurrently', async () => {
+  it('never hands out the same code or column position to cards created concurrently', async () => {
     const responses = await Promise.all(
       Array.from({ length: 6 }, (_, i) =>
         createCard(`Parallel ${i}`).attach('attachments', PNG, 'p.png'),
@@ -191,6 +182,32 @@ describe('Attachment folders (e2e)', () => {
       return (res.body as { item: { cardCode: string } }).item.cardCode;
     });
     expect(new Set(codes).size).toBe(6);
+
+    // Cùng một cột: mỗi card phải có vị trí riêng, kể cả các card tạo trước đó.
+    const cards = await prisma.card.findMany({
+      where: { columnId, deletedAt: null },
+      select: { position: true },
+    });
+    const positions = cards.map((card) => card.position);
+    expect(new Set(positions).size).toBe(positions.length);
+  });
+
+  it('answers 404 when the stored file of an attachment is gone', async () => {
+    const res = await createCard('Missing file')
+      .attach('attachments', PNG, 'gone.png')
+      .expect(201);
+    const card = (
+      res.body as { item: { id: number; attachments: { fileUrl: string }[] } }
+    ).item;
+    const [attachment] = await prisma.attachment.findMany({
+      where: { cardId: card.id },
+    });
+    await rm(join(UPLOAD_DIR, attachment.fileKey));
+
+    const { search } = new URL(card.attachments[0].fileUrl);
+    await request(app.getHttpServer())
+      .get(`${API}/attachments/${attachment.id}/download${search}`)
+      .expect(404);
   });
 
   it('stores an avatar in the folder of its user', async () => {

@@ -1,4 +1,6 @@
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, stat, writeFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { StorageService } from './storage.service';
 
@@ -6,6 +8,7 @@ jest.mock('node:fs/promises', () => ({
   mkdir: jest.fn(),
   writeFile: jest.fn(),
   rm: jest.fn(),
+  stat: jest.fn(),
 }));
 
 type StorageConfig = {
@@ -191,5 +194,45 @@ describe('StorageService.upload keys', () => {
     });
 
     expect(key).toMatch(new RegExp(`^attachments/______etc/${UUID}\\.png$`));
+  });
+});
+
+describe('StorageService.getAccessTarget (local driver)', () => {
+  const root = resolve('uploads');
+  const statMock = stat as jest.MockedFunction<typeof stat>;
+
+  it('returns the upload root and the key relative to it', async () => {
+    statMock.mockResolvedValue({ isFile: () => true } as never);
+
+    const target = await makeService().getAccessTarget(
+      'attachments/TASK-12/a.png',
+    );
+
+    expect(target).toEqual({
+      type: 'local',
+      root,
+      path: 'attachments/TASK-12/a.png',
+    });
+    expect(statMock).toHaveBeenCalledWith(
+      resolve(root, 'attachments/TASK-12/a.png'),
+    );
+  });
+
+  it('answers 404 when the file is no longer on disk', async () => {
+    statMock.mockRejectedValue(new Error('ENOENT'));
+
+    await expect(
+      makeService().getAccessTarget('attachments/gone.png'),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it('answers 404 for a key that points outside the upload directory', async () => {
+    statMock.mockClear();
+    statMock.mockResolvedValue({ isFile: () => true } as never);
+
+    await expect(
+      makeService().getAccessTarget('../.env'),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(statMock).not.toHaveBeenCalled();
   });
 });

@@ -132,6 +132,29 @@ describe('CommentsService', () => {
       );
     });
 
+    it('should remove the uploaded files when saving the comment fails', async () => {
+      const user = makeJwtPayload({ userId: 7 });
+      const prepared = [
+        {
+          fileName: 'a.png',
+          fileKey: 'attachments/TASK-1/a.png',
+          mimeType: 'image/png',
+          fileSize: 10,
+          uploadedByUserId: 7,
+        },
+      ];
+      cardsService.ensureCardAccessible.mockResolvedValue(1);
+      attachmentsService.uploadFilesForCard.mockResolvedValue(prepared);
+      commentsRepository.create.mockRejectedValue(new Error('db down'));
+
+      await expect(
+        service.create(user, 1, { content: 'Hello' }, [
+          { originalname: 'a.png' },
+        ] as never),
+      ).rejects.toThrow('db down');
+      expect(attachmentsService.discardUploaded).toHaveBeenCalledWith(prepared);
+    });
+
     it('should throw when there is no content and no attachment', async () => {
       const user = makeJwtPayload({ userId: 7 });
       cardsService.ensureCardAccessible.mockResolvedValue(1);
@@ -299,6 +322,7 @@ describe('CommentsService', () => {
       expect(commentsRepository.update).not.toHaveBeenCalled();
       expect(attachmentsService.addFilesToComment).toHaveBeenCalledWith(
         5,
+        existing.cardId,
         files,
         1,
       );

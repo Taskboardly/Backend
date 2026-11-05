@@ -35,7 +35,8 @@ describe('AttachmentsController', () => {
     it('should stream bitmap images inline with nosniff and cross-origin CORP, without sandbox', async () => {
       service.getDownloadTarget.mockResolvedValue({
         type: 'local',
-        absolutePath: '/srv/uploads/a.png',
+        root: '/srv/uploads',
+        path: 'a.png',
         fileName: 'photo.png',
         mimeType: 'image/png',
       });
@@ -50,14 +51,17 @@ describe('AttachmentsController', () => {
       expect(headers['Content-Disposition']).toBe(
         'inline; filename="photo.png"',
       );
-      expect(raw.sendFile).toHaveBeenCalledWith('/srv/uploads/a.png');
+      expect(raw.sendFile).toHaveBeenCalledWith('a.png', {
+        root: '/srv/uploads',
+      });
       expect(service.getDownloadTarget).toHaveBeenCalledWith(1, link);
     });
 
     it('should force SVG to download and sandbox it', async () => {
       service.getDownloadTarget.mockResolvedValue({
         type: 'local',
-        absolutePath: '/srv/uploads/a.svg',
+        root: '/srv/uploads',
+        path: 'a.svg',
         fileName: 'logo.svg',
         mimeType: 'image/svg+xml',
       });
@@ -76,7 +80,8 @@ describe('AttachmentsController', () => {
     it('should keep PDF inline without sandbox so the browser viewer still works', async () => {
       service.getDownloadTarget.mockResolvedValue({
         type: 'local',
-        absolutePath: '/srv/uploads/a.pdf',
+        root: '/srv/uploads',
+        path: 'a.pdf',
         fileName: 'spec.pdf',
         mimeType: 'application/pdf',
       });

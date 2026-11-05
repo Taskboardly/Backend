@@ -29,21 +29,13 @@ export type CreateAttachmentData = UploadedAttachmentData & {
 export class AttachmentsRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** Mã card làm thư mục chứa file trong storage. */
-  async findCardCode(cardId: number): Promise<string> {
-    const card = await this.prisma.card.findUniqueOrThrow({
-      where: { id: cardId },
+  /** Mã card (còn hoạt động) làm thư mục chứa file trong storage. */
+  async findCardCode(cardId: number): Promise<string | null> {
+    const card = await this.prisma.card.findFirst({
+      where: { id: cardId, deletedAt: null },
       select: { cardCode: true },
     });
-    return card.cardCode;
-  }
-
-  async findCardCodeOfComment(commentId: number): Promise<string> {
-    const comment = await this.prisma.comment.findUniqueOrThrow({
-      where: { id: commentId },
-      select: { card: { select: { cardCode: true } } },
-    });
-    return comment.card.cardCode;
+    return card?.cardCode ?? null;
   }
 
   createMany(rows: CreateAttachmentData[]) {

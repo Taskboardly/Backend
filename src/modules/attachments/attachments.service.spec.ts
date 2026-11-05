@@ -65,7 +65,8 @@ describe('AttachmentsService download links', () => {
     } as never);
     storage.getAccessTarget.mockResolvedValue({
       type: 'local',
-      absolutePath: '/srv/uploads/attachments/abc.docx',
+      root: '/srv/uploads',
+      path: 'attachments/abc.docx',
     });
   });
 
@@ -172,12 +173,14 @@ describe('AttachmentsService download links', () => {
 });
 
 describe('AttachmentsService uploads', () => {
-  const file = {
-    originalname: 'a.png',
-    mimetype: 'image/png',
-    size: 1,
-    buffer: Buffer.from('x'),
-  } as UploadedFile;
+  const makeFile = (name: string) =>
+    ({
+      originalname: name,
+      mimetype: 'image/png',
+      size: 1,
+      buffer: Buffer.from('x'),
+    }) as UploadedFile;
+  const file = makeFile('a.png');
   let service: AttachmentsService;
   let repository: MockProxy<AttachmentsRepository>;
   let storage: MockProxy<StorageService>;
@@ -203,38 +206,84 @@ describe('AttachmentsService uploads', () => {
     expect(storage.upload).toHaveBeenCalledWith(
       expect.objectContaining({ folder: 'TASK-12' }),
     );
-    expect(prepared).toEqual([expect.objectContaining({ fileKey: 'k' })]);
+    expect(prepared).toEqual([
+      expect.objectContaining({ fileKey: 'k', uploadedByUserId: 7 }),
+    ]);
   });
 
-  it('resolves the card folder from the card id', async () => {
-    repository.findCardCode.mockResolvedValue('TASK-3');
+  it('removes the files already uploaded when a later file fails', async () => {
+    storage.upload
+      .mockResolvedValueOnce({ key: 'attachments/TASK-12/1.png', url: 'u' })
+      .mockRejectedValueOnce(new Error('s3 down'));
 
-    await service.addFilesToCard(3, [file], 7);
+    await expect(
+      service.uploadFiles([file, makeFile('b.png')], 'TASK-12', 7),
+    ).rejects.toThrow('s3 down');
 
-    expect(repository.findCardCode).toHaveBeenCalledWith(3);
+    expect(storage.delete).toHaveBeenCalledTimes(1);
+    expect(storage.delete).toHaveBeenCalledWith('attachments/TASK-12/1.png');
+  });
+
+  it('uses the card code it is given when adding files to a card', async () => {
+    await service.addFilesToCard(3, 'TASK-3', [file], 7);
+
+    expect(repository.findCardCode).not.toHaveBeenCalled();
     expect(storage.upload).toHaveBeenCalledWith(
       expect.objectContaining({ folder: 'TASK-3' }),
     );
+    expect(repository.createMany).toHaveBeenCalledWith([
+      expect.objectContaining({ fileKey: 'k', cardId: 3 }),
+    ]);
   });
 
   it('puts comment files in the folder of the card they belong to', async () => {
-    repository.findCardCodeOfComment.mockResolvedValue('TASK-4');
+    repository.findCardCode.mockResolvedValue('TASK-4');
 
-    await service.addFilesToComment(9, [file], 7);
+    await service.addFilesToComment(9, 4, [file], 7);
 
-    expect(repository.findCardCodeOfComment).toHaveBeenCalledWith(9);
+    expect(repository.findCardCode).toHaveBeenCalledWith(4);
     expect(storage.upload).toHaveBeenCalledWith(
       expect.objectContaining({ folder: 'TASK-4' }),
     );
+    expect(repository.createMany).toHaveBeenCalledWith([
+      expect.objectContaining({ fileKey: 'k', commentId: 9 }),
+    ]);
+  });
+
+  it('answers 404 without uploading when the card no longer exists', async () => {
+    repository.findCardCode.mockResolvedValue(null);
+
+    await expect(
+      service.uploadFilesForCard(3, [file], 7),
+    ).rejects.toMatchObject({ status: HttpStatus.NOT_FOUND });
+    expect(storage.upload).not.toHaveBeenCalled();
+  });
+
+  it('removes the uploaded files when saving their rows fails', async () => {
+    repository.createMany.mockRejectedValue(new Error('db down'));
+
+    await expect(
+      service.addFilesToCard(3, 'TASK-3', [file], 7),
+    ).rejects.toThrow('db down');
+
+    expect(storage.delete).toHaveBeenCalledWith('k');
+  });
+
+  it('keeps going when discarding an uploaded file fails', async () => {
+    storage.delete.mockRejectedValue(new Error('s3 down'));
+
+    await expect(
+      service.discardUploaded([{ fileKey: 'k' }]),
+    ).resolves.toBeUndefined();
   });
 
   it('does not look anything up when there are no files', async () => {
     await service.uploadFilesForCard(3, undefined, 7);
-    await service.addFilesToCard(3, [], 7);
-    await service.addFilesToComment(9, undefined, 7);
+    await service.addFilesToCard(3, 'TASK-3', [], 7);
+    await service.addFilesToComment(9, 4, undefined, 7);
 
     expect(repository.findCardCode).not.toHaveBeenCalled();
-    expect(repository.findCardCodeOfComment).not.toHaveBeenCalled();
+    expect(repository.createMany).not.toHaveBeenCalled();
     expect(storage.upload).not.toHaveBeenCalled();
   });
 });

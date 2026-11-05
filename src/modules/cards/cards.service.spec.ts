@@ -283,6 +283,14 @@ describe('CardsService', () => {
       await expect(service.create(user, dto, files)).rejects.toThrow('s3 down');
       expect(cardsRepository.create).not.toHaveBeenCalled();
     });
+
+    it('should remove the uploaded files when creating the card fails', async () => {
+      attachmentsService.uploadFiles.mockResolvedValue(prepared);
+      cardsRepository.create.mockRejectedValue(new Error('db down'));
+
+      await expect(service.create(user, dto, files)).rejects.toThrow('db down');
+      expect(attachmentsService.discardUploaded).toHaveBeenCalledWith(prepared);
+    });
   });
 
   describe('findOne', () => {
@@ -584,6 +592,7 @@ describe('CardsService', () => {
       );
       expect(attachmentsService.addFilesToCard).toHaveBeenCalledWith(
         record.id,
+        record.cardCode,
         files,
         user.userId,
       );
