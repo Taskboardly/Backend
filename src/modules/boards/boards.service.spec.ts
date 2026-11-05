@@ -304,12 +304,43 @@ describe('BoardsService', () => {
       expect(eventEmitter.emit).not.toHaveBeenCalled();
     });
 
-    it('should not emit on removeMember', async () => {
+    it('should emit board.member-removed to the removed user on removeMember', async () => {
       boardMembersService.getActiveMember.mockResolvedValue(makeMember());
+      boardsRepository.findBoardById.mockResolvedValue(
+        makeBoardRecord({ id: 1, title: 'Sprint board' }),
+      );
       boardsRepository.softDeleteMember.mockResolvedValue(undefined);
 
       await service.removeMember(user, 1, 8);
 
+      expect(eventEmitter.emit).toHaveBeenCalledTimes(1);
+      expect(eventEmitter.emit).toHaveBeenCalledWith(
+        NOTIFICATION_EVENTS.BOARD_MEMBER_REMOVED,
+        {
+          boardId: 1,
+          boardTitle: 'Sprint board',
+          targetUserId: 8,
+          actorUserId: user.userId,
+        },
+      );
+      // emit sau khi đã soft-delete: listener không thể chạy trước khi DB đổi
+      expect(
+        boardsRepository.softDeleteMember.mock.invocationCallOrder[0],
+      ).toBeLessThan(eventEmitter.emit.mock.invocationCallOrder[0]);
+    });
+
+    it('should not emit when removeMember fails before the soft delete', async () => {
+      boardMembersService.getActiveMember.mockResolvedValue(
+        makeMember({ role: BoardMemberRole.ADMIN }),
+      );
+      boardsRepository.countActiveAdmins.mockResolvedValue(1);
+
+      await expect(service.removeMember(user, 1, 8)).rejects.toMatchObject({
+        response: expect.objectContaining({
+          errorCode: 'CANNOT_REMOVE_LAST_ADMIN',
+        }),
+      });
+      expect(boardsRepository.softDeleteMember).not.toHaveBeenCalled();
       expect(eventEmitter.emit).not.toHaveBeenCalled();
     });
   });

@@ -37,11 +37,11 @@ describe('notification-events', () => {
     });
   });
 
-  it('should declare 10 distinct event names', () => {
+  it('should declare 11 distinct event names', () => {
     const values = Object.values(NOTIFICATION_EVENTS);
 
-    expect(values).toHaveLength(10);
-    expect(new Set(values).size).toBe(10);
+    expect(values).toHaveLength(11);
+    expect(new Set(values).size).toBe(11);
   });
 
   describe('emitNotificationEvent', () => {

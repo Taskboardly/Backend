@@ -68,6 +68,8 @@ export const SOCKET_EVENTS = {
   NEW: 'notification.new',
   UNREAD_COUNT: 'notification.unread-count',
   SESSION: 'notification.session',
+  /** Người nhận vừa bị gỡ khỏi board; payload { boardId, boardTitle }. */
+  BOARD_MEMBER_REMOVED: 'board.member-removed',
 } as const;
 export const SOCKET_AUTH_ERRORS = {
   UNAUTHORIZED: 'UNAUTHORIZED',

@@ -166,6 +166,7 @@ export const NOTIFICATION_EVENTS = {
   INVITATION_CREATED: 'invitation.created',
   INVITATION_ACCEPTED: 'invitation.accepted',
   MEMBER_ROLE_CHANGED: 'member.role-changed',
+  BOARD_MEMBER_REMOVED: 'board.member-removed',
   USER_SESSION_ENDED: 'user.session-ended',
 } as const;
 
@@ -305,6 +306,7 @@ Emitter chỉ gửi **id + snapshot đã có trong tay**. Không query thêm đ�
 | `invitation.accepted` | `InvitationsService.accept` | `accepted !== null` | sau check null, trước `return` |
 | `member.role-changed` | `BoardsService.updateMemberRole` (**không phải** `board-members.service.ts`) | đã qua early-return "role không đổi" | sau `await this.boardsRepository.updateMemberRole(...)` |
 | `user.session-ended` | `AuthService.logout` (`LOGGED_OUT`), `MeService.changePassword` (`PASSWORD_CHANGED`) | phần 05 | sau khi revoke/đổi mật khẩu thành công |
+| `board.member-removed` | `BoardsService.removeMember` | luôn (chỉ tới đây khi đã qua guard self/PM/last-admin) | sau `await this.boardsRepository.softDeleteMember(...)`; payload `{ boardId, boardTitle, targetUserId, actorUserId }`. **Không tạo notification** — chỉ gateway lắng nghe (mục 4.6) để đẩy người bị gỡ ra khỏi board đang mở |
 | `card.due-soon`, `card.overdue` | `jobs/notification-cron.processor.ts` | phần 10 | trong job handler, mỗi card 1 event |
 
 Ghi rõ ngữ nghĩa snapshot (D37), để 02 và 03 không viết lệch:
@@ -530,6 +532,7 @@ Docs API: `BE/docs/api/notifications.md` theo `docs/api/README.md` (mỗi endpoi
 | Server → client `notification.new` | `NotificationResponseDto` |
 | Server → client `notification.unread-count` | `{ unreadCount: number }` — gửi sau mọi thay đổi (tạo, markRead, readAll, delete) để mọi tab đồng bộ |
 | Server → client `notification.session` | `{ reason: 'TOKEN_EXPIRED' \| 'LOGGED_OUT' \| 'PASSWORD_CHANGED' }` — gửi ngay trước khi server `socket.disconnect(true)` |
+| Server → client `board.member-removed` | `{ boardId: number; boardTitle: string }` — gateway `@OnEvent('board.member-removed')` emit tới room `user:{targetUserId}`, **không** ngắt socket (user vẫn đăng nhập). FE đang ở `/project/{boardId}` → `window.location.replace('/403')`; tab khác → invalidate `['dashboard-boards']`/`['boards']` để danh sách không còn board đó |
 | Client → server | **không có** trong bộ plan này |
 | Hết hạn token giữa phiên | Sau handshake, server đặt `setTimeout((exp*1000) - now)` → emit `notification.session { reason: 'TOKEN_EXPIRED' }` rồi disconnect; clear timer khi socket disconnect |
 | Logout / đổi mật khẩu | Gateway `@OnEvent('user.session-ended')` → emit `notification.session { reason }` tới room rồi `server.in(room).disconnectSockets(true)`. `AuthService.logout` chỉ emit khi `RefreshTokenRepository.revokeByHash` thực sự revoke một session — chữ ký đổi thành `Promise<{ userId: number } \| null>`; logout không kèm cookie refresh → không emit (D40) |
@@ -546,6 +549,7 @@ export const SOCKET_EVENTS = {
   NEW: 'notification.new',
   UNREAD_COUNT: 'notification.unread-count',
   SESSION: 'notification.session',
+  BOARD_MEMBER_REMOVED: 'board.member-removed',
 } as const;
 export const SOCKET_AUTH_ERRORS = {
   UNAUTHORIZED: 'UNAUTHORIZED',
