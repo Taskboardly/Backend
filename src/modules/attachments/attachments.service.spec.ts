@@ -2,6 +2,7 @@ import { HttpStatus } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { mock, MockProxy } from 'jest-mock-extended';
 import { BusinessException } from '@common/exceptions/business.exception';
+import { UploadedFile } from '@common/upload';
 import { BoardAccessService } from '@modules/boards/board-access.service';
 import { StorageService } from '@shared/storage/storage.service';
 import { AttachmentsService, DownloadLink } from './attachments.service';
@@ -167,5 +168,73 @@ describe('AttachmentsService download links', () => {
     await expect(other.getDownloadTarget(3, link)).rejects.toMatchObject({
       status: HttpStatus.UNAUTHORIZED,
     });
+  });
+});
+
+describe('AttachmentsService uploads', () => {
+  const file = {
+    originalname: 'a.png',
+    mimetype: 'image/png',
+    size: 1,
+    buffer: Buffer.from('x'),
+  } as UploadedFile;
+  let service: AttachmentsService;
+  let repository: MockProxy<AttachmentsRepository>;
+  let storage: MockProxy<StorageService>;
+
+  beforeEach(() => {
+    repository = mock<AttachmentsRepository>();
+    storage = mock<StorageService>();
+    storage.upload.mockResolvedValue({ key: 'k', url: 'u' });
+    repository.createMany.mockResolvedValue([]);
+    service = new AttachmentsService(
+      repository,
+      storage,
+      mock<BoardAccessService>(),
+      {
+        getOrThrow: jest.fn(() => 'a'.repeat(32)),
+      } as unknown as ConfigService,
+    );
+  });
+
+  it('uploads into the given card folder', async () => {
+    const prepared = await service.uploadFiles([file], 'TASK-12', 7);
+
+    expect(storage.upload).toHaveBeenCalledWith(
+      expect.objectContaining({ folder: 'TASK-12' }),
+    );
+    expect(prepared).toEqual([expect.objectContaining({ fileKey: 'k' })]);
+  });
+
+  it('resolves the card folder from the card id', async () => {
+    repository.findCardCode.mockResolvedValue('TASK-3');
+
+    await service.addFilesToCard(3, [file], 7);
+
+    expect(repository.findCardCode).toHaveBeenCalledWith(3);
+    expect(storage.upload).toHaveBeenCalledWith(
+      expect.objectContaining({ folder: 'TASK-3' }),
+    );
+  });
+
+  it('puts comment files in the folder of the card they belong to', async () => {
+    repository.findCardCodeOfComment.mockResolvedValue('TASK-4');
+
+    await service.addFilesToComment(9, [file], 7);
+
+    expect(repository.findCardCodeOfComment).toHaveBeenCalledWith(9);
+    expect(storage.upload).toHaveBeenCalledWith(
+      expect.objectContaining({ folder: 'TASK-4' }),
+    );
+  });
+
+  it('does not look anything up when there are no files', async () => {
+    await service.uploadFilesForCard(3, undefined, 7);
+    await service.addFilesToCard(3, [], 7);
+    await service.addFilesToComment(9, undefined, 7);
+
+    expect(repository.findCardCode).not.toHaveBeenCalled();
+    expect(repository.findCardCodeOfComment).not.toHaveBeenCalled();
+    expect(storage.upload).not.toHaveBeenCalled();
   });
 });

@@ -216,6 +216,7 @@ describe('MeService', () => {
         mimeType: 'image/png',
         buffer: file.buffer,
         kind: 'avatar',
+        folder: '7',
       });
       expect(usersService.updateProfile).toHaveBeenCalledWith(7, {
         avatar: 'avatar-key.png',

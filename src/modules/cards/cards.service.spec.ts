@@ -22,6 +22,8 @@ import { makeJwtPayload } from '../../../test/factories/jwt-payload.factory';
 import { StorageService } from '@shared/storage/storage.service';
 import { mockStorageService } from '../../../test/factories/storage.factory';
 
+const reservedCode = { cardNumber: 1, cardCode: 'TASK-1' };
+
 describe('CardsService', () => {
   let service: CardsService;
   let cardsRepository: MockProxy<CardsRepository>;
@@ -47,6 +49,7 @@ describe('CardsService', () => {
     eventEmitter = mock<EventEmitter2>();
     eventEmitter.emit.mockReturnValue(true);
     attachmentsService.uploadFiles.mockResolvedValue([]);
+    cardsRepository.reserveCardCode.mockResolvedValue(reservedCode);
     attachmentsService.addFilesToCard.mockResolvedValue([]);
     attachmentsService.removeFromCard.mockResolvedValue(undefined);
     attachmentsService.toResponse.mockImplementation((a) => ({
@@ -219,7 +222,12 @@ describe('CardsService', () => {
 
       const result = await service.create(user, dto);
 
-      expect(cardsRepository.create).toHaveBeenCalledWith(dto, user.userId, []);
+      expect(cardsRepository.create).toHaveBeenCalledWith(
+        dto,
+        user.userId,
+        reservedCode,
+        [],
+      );
       expect(result.id).toBe(10);
       expect(result.priority).toBe(Priority.HIGH);
       expect(result.assignee).toEqual({
@@ -228,6 +236,52 @@ describe('CardsService', () => {
         displayName: record.assignee!.displayName,
         avatar: record.assignee!.avatar,
       });
+    });
+  });
+
+  describe('create with attachments', () => {
+    const user = makeJwtPayload({ userId: 1 });
+    const dto = { boardId: 1, columnId: 2, title: 'Card' } as CreateCardDto;
+    const files = [{ originalname: 'a.png' }] as never;
+    const prepared = [
+      {
+        fileName: 'a.png',
+        fileKey: 'attachments/TASK-1/a.png',
+        mimeType: 'image/png',
+        fileSize: 10,
+        uploadedByUserId: 1,
+      },
+    ];
+
+    beforeEach(() => {
+      cardsRepository.findActiveColumnByBoard.mockResolvedValue({ id: 2 });
+    });
+
+    it('should upload into the reserved card folder, then create the card with the files', async () => {
+      attachmentsService.uploadFiles.mockResolvedValue(prepared);
+      cardsRepository.create.mockResolvedValue(makeCardRecord() as any);
+
+      await service.create(user, dto, files);
+
+      expect(cardsRepository.reserveCardCode).toHaveBeenCalledWith(1);
+      expect(attachmentsService.uploadFiles).toHaveBeenCalledWith(
+        files,
+        'TASK-1',
+        1,
+      );
+      expect(cardsRepository.create).toHaveBeenCalledWith(
+        dto,
+        1,
+        reservedCode,
+        prepared,
+      );
+    });
+
+    it('should not create a card when the upload fails', async () => {
+      attachmentsService.uploadFiles.mockRejectedValue(new Error('s3 down'));
+
+      await expect(service.create(user, dto, files)).rejects.toThrow('s3 down');
+      expect(cardsRepository.create).not.toHaveBeenCalled();
     });
   });
 

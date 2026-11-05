@@ -85,13 +85,21 @@ export class CardsService {
       );
     }
 
-    // Upload trước, tạo card + attachment cùng lúc (nested write) — nếu
-    // upload lỗi thì chưa có gì được ghi vào DB.
+    // Giữ mã card trước để file vào đúng thư mục `attachments/<cardCode>/`, rồi
+    // upload, rồi tạo card + attachment cùng lúc (nested write) — upload lỗi thì
+    // chưa có card nào được tạo, chỉ nhảy một số thứ tự.
+    const reserved = await this.cardsRepository.reserveCardCode(dto.boardId);
     const prepared = await this.attachmentsService.uploadFiles(
       files,
+      reserved.cardCode,
       user.userId,
     );
-    const card = await this.cardsRepository.create(dto, user.userId, prepared);
+    const card = await this.cardsRepository.create(
+      dto,
+      user.userId,
+      reserved,
+      prepared,
+    );
 
     // Tự gán mình khi tạo → không emit (người tạo = actor, không còn ai cần biết).
     if (card.assigneeUserId !== null && card.assigneeUserId !== user.userId) {

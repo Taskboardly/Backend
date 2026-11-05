@@ -1,5 +1,12 @@
+import { mkdir, writeFile } from 'node:fs/promises';
 import { ConfigService } from '@nestjs/config';
 import { StorageService } from './storage.service';
+
+jest.mock('node:fs/promises', () => ({
+  mkdir: jest.fn(),
+  writeFile: jest.fn(),
+  rm: jest.fn(),
+}));
 
 type StorageConfig = {
   driver?: 'local' | 's3';
@@ -140,5 +147,49 @@ describe('StorageService.withAvatarUrl', () => {
       id: 1,
       avatar: null,
     });
+  });
+});
+
+describe('StorageService.upload keys', () => {
+  const file = {
+    filename: 'a.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from('x'),
+  };
+  const UUID = '[0-9a-f-]{36}';
+
+  it('stores an attachment in its card folder', async () => {
+    const { key } = await makeService().upload({ ...file, folder: 'TASK-12' });
+
+    expect(key).toMatch(new RegExp(`^attachments/TASK-12/${UUID}\\.png$`));
+    expect(writeFile).toHaveBeenCalledWith(`uploads/${key}`, file.buffer);
+    expect(mkdir).toHaveBeenCalledWith('uploads/attachments/TASK-12', {
+      recursive: true,
+    });
+  });
+
+  it('stores an avatar in its user folder', async () => {
+    const { key } = await makeService().upload({
+      ...file,
+      kind: 'avatar',
+      folder: '7',
+    });
+
+    expect(key).toMatch(new RegExp(`^avatars/7/${UUID}\\.png$`));
+  });
+
+  it('keeps the flat key when no folder is given', async () => {
+    const { key } = await makeService().upload(file);
+
+    expect(key).toMatch(new RegExp(`^attachments/${UUID}\\.png$`));
+  });
+
+  it('cannot escape the upload directory through the folder', async () => {
+    const { key } = await makeService().upload({
+      ...file,
+      folder: '../../etc',
+    });
+
+    expect(key).toMatch(new RegExp(`^attachments/______etc/${UUID}\\.png$`));
   });
 });

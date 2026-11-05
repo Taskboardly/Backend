@@ -74,6 +74,8 @@ export const cardDetailSelect = {
   },
 } satisfies Prisma.CardSelect;
 
+export type ReservedCardCode = { cardNumber: number; cardCode: string };
+
 @Injectable()
 export class CardsRepository {
   constructor(private readonly prisma: PrismaService) {}
@@ -144,18 +146,10 @@ export class CardsRepository {
   async create(
     dto: CreateCardDto,
     userId: number,
+    { cardNumber, cardCode }: ReservedCardCode,
     attachments: UploadedAttachmentData[] = [],
   ) {
     const card = await this.prisma.$transaction(async (tx) => {
-      const board = await tx.board.update({
-        where: { id: dto.boardId },
-        data: { nextCardNumber: { increment: 1 } },
-        select: {
-          boardCode: true,
-          nextCardNumber: true,
-        },
-      });
-      const cardNumber = board.nextCardNumber - 1;
       const lastCard = await tx.card.findFirst({
         where: {
           columnId: dto.columnId,
@@ -171,7 +165,7 @@ export class CardsRepository {
           boardId: dto.boardId,
           columnId: dto.columnId,
           cardNumber,
-          cardCode: `${board.boardCode}-${cardNumber}`,
+          cardCode,
           title: dto.title,
           description: dto.description,
           priority: dto.priority,
@@ -192,6 +186,21 @@ export class CardsRepository {
     });
 
     return card;
+  }
+
+  /**
+   * Cấp số card trước khi tạo (update tăng nguyên tử nên không trùng khi tạo
+   * đồng thời). Tách khỏi `create` vì file đính kèm cần mã card lúc upload, và
+   * không nên giữ transaction + khoá board suốt thời gian upload.
+   */
+  async reserveCardCode(boardId: number): Promise<ReservedCardCode> {
+    const board = await this.prisma.board.update({
+      where: { id: boardId },
+      data: { nextCardNumber: { increment: 1 } },
+      select: { boardCode: true, nextCardNumber: true },
+    });
+    const cardNumber = board.nextCardNumber - 1;
+    return { cardNumber, cardCode: `${board.boardCode}-${cardNumber}` };
   }
 
   async update(cardId: number, dto: UpdateCardDto, columnChanged: boolean) {

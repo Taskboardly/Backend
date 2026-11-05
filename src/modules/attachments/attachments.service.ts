@@ -63,9 +63,11 @@ export class AttachmentsService {
    * KHÔNG đụng DB — dùng để ghép vào nested-write khi tạo mới comment/card,
    * đảm bảo record cha + attachment cùng thành công hoặc cùng thất bại,
    * tránh tạo "record mồ côi" nếu upload file lỗi.
+   * File của một card (kể cả từ comment) nằm chung thư mục `cardCode`.
    */
   async uploadFiles(
     files: UploadedFile[] | undefined,
+    cardCode: string,
     userId?: number,
   ): Promise<UploadedAttachmentData[]> {
     if (!files || files.length === 0) return [];
@@ -77,6 +79,7 @@ export class AttachmentsService {
         filename: file.originalname,
         mimeType: file.mimetype,
         buffer: file.buffer,
+        folder: cardCode,
       });
       prepared.push({
         fileName: file.originalname,
@@ -89,13 +92,27 @@ export class AttachmentsService {
     return prepared;
   }
 
+  /** Như `uploadFiles`, cho nơi chỉ có id của card (tạo comment). */
+  async uploadFilesForCard(
+    cardId: number,
+    files: UploadedFile[] | undefined,
+    userId?: number,
+  ): Promise<UploadedAttachmentData[]> {
+    if (!files || files.length === 0) return [];
+    const cardCode = await this.attachmentsRepository.findCardCode(cardId);
+    return this.uploadFiles(files, cardCode, userId);
+  }
+
   /** Thêm file mới vào một comment đã tồn tại (dùng khi sửa comment). */
   async addFilesToComment(
     commentId: number,
     files: UploadedFile[] | undefined,
     userId: number,
   ): Promise<AttachmentResponseDto[]> {
-    const prepared = await this.uploadFiles(files, userId);
+    if (!files || files.length === 0) return [];
+    const cardCode =
+      await this.attachmentsRepository.findCardCodeOfComment(commentId);
+    const prepared = await this.uploadFiles(files, cardCode, userId);
     if (prepared.length === 0) return [];
 
     const created = await this.attachmentsRepository.createMany(
@@ -110,7 +127,7 @@ export class AttachmentsService {
     files: UploadedFile[] | undefined,
     userId: number,
   ): Promise<AttachmentResponseDto[]> {
-    const prepared = await this.uploadFiles(files, userId);
+    const prepared = await this.uploadFilesForCard(cardId, files, userId);
     if (prepared.length === 0) return [];
 
     const created = await this.attachmentsRepository.createMany(

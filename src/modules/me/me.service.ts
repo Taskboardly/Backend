@@ -78,6 +78,7 @@ export class MeService {
       mimeType: file.mimetype,
       buffer: file.buffer!,
       kind: 'avatar',
+      folder: String(user.userId),
     });
 
     const entity = await this.usersService.updateProfile(user.userId, {

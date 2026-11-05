@@ -64,7 +64,8 @@ export class CommentsService {
 
     // Upload trước, tạo comment + attachment cùng lúc (nested write) —
     // nếu upload lỗi thì chưa có gì được ghi vào DB.
-    const prepared = await this.attachmentsService.uploadFiles(
+    const prepared = await this.attachmentsService.uploadFilesForCard(
+      cardId,
       files,
       user.userId,
     );

@@ -23,6 +23,12 @@ export type UploadInput = {
    * S3_KEY_PREFIX) có thể để private, tải qua endpoint có kiểm quyền.
    */
   kind?: 'avatar' | 'attachment';
+  /**
+   * Thư mục con theo chủ sở hữu: mã card cho attachment, user id cho avatar
+   * (`attachments/TASK-12/<uuid>.pdf`, `avatars/7/<uuid>.png`). Key lưu nguyên
+   * trong DB nên file cũ ở chỗ cũ vẫn tải được bình thường.
+   */
+  folder?: string;
 };
 
 const AVATAR_PREFIX = 'avatars';
@@ -109,12 +115,15 @@ export class StorageService {
     // Đuôi theo mimetype đã qua allow-list, KHÔNG theo tên gốc client gửi
     // (`x.html` khai image/png sẽ thành `<uuid>.png`, không phải `.html`).
     const ext = resolveStoredExtension(input.mimeType);
-    // Key giống nhau ở cả hai driver (`avatars/<uuid>.png`, `attachments/<uuid>.png`)
+    // Key giống nhau ở cả hai driver (`avatars/7/<uuid>.png`, `attachments/TASK-12/<uuid>.png`)
     // để chuyển local → S3 chỉ cần copy thư mục uploads lên bucket, không sửa DB.
     const prefix =
       input.kind === 'avatar' ? AVATAR_PREFIX : this.s3Options.keyPrefix;
-    const filename = `${randomUUID()}${ext}`;
-    const key = prefix ? `${prefix}/${filename}` : filename;
+    // Không để `/` hay `..` lọt vào key: local driver ghép key thành đường dẫn đĩa.
+    const folder = input.folder?.replace(/[^A-Za-z0-9_-]/g, '_');
+    const key = [prefix, folder, `${randomUUID()}${ext}`]
+      .filter(Boolean)
+      .join('/');
 
     if (this.driver === 's3') {
       return this.uploadToS3(key, input);
