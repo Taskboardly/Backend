@@ -1,3 +1,7 @@
+// Nạp .env TRƯỚC khi import AppModule: decorator @RateLimit đọc THROTTLE_LIMIT
+// lúc file controller được import, sớm hơn ConfigModule.forRoot nạp .env —
+// không có dòng này thì override trong .env chỉ có tác dụng với limit toàn cục.
+import 'dotenv/config';
 import { ServerResponse } from 'node:http';
 import { extname, join } from 'node:path';
 import { NestFactory } from '@nestjs/core';
