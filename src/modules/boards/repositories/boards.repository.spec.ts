@@ -182,11 +182,43 @@ describe('BoardsRepository', () => {
     it('should include the assigneeUserId filter when provided', async () => {
       prisma.card.findMany.mockResolvedValue([] as never);
 
-      await repository.findBoardCards(1, 42);
+      await repository.findBoardCards(1, { assigneeUserId: 42 });
 
       expect(prisma.card.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { boardId: 1, deletedAt: null, assigneeUserId: 42 },
+        }),
+      );
+    });
+
+    it('should include the issueTypeId filter when provided', async () => {
+      prisma.card.findMany.mockResolvedValue([] as never);
+
+      await repository.findBoardCards(1, { issueTypeId: 8 });
+
+      expect(prisma.card.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { boardId: 1, deletedAt: null, issueTypeId: 8 },
+        }),
+      );
+    });
+
+    it('should combine the assignee and issue type filters', async () => {
+      prisma.card.findMany.mockResolvedValue([] as never);
+
+      await repository.findBoardCards(1, {
+        assigneeUserId: 42,
+        issueTypeId: 8,
+      });
+
+      expect(prisma.card.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            boardId: 1,
+            deletedAt: null,
+            assigneeUserId: 42,
+            issueTypeId: 8,
+          },
         }),
       );
     });
