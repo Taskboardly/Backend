@@ -189,6 +189,20 @@ describe('BoardsService', () => {
       expect(result.columns[0].cards[0]).not.toHaveProperty('_count');
     });
 
+    it('should pass the assignee and issue type filters through to the card query', async () => {
+      boardsRepository.findBoardDetail.mockResolvedValue(
+        makeBoardRecord({ id: 9 }) as never,
+      );
+      boardsRepository.findBoardCards.mockResolvedValue([]);
+
+      await service.findOne(user, 9, { assigneeUserId: 7, issueTypeId: 8 });
+
+      expect(boardsRepository.findBoardCards).toHaveBeenCalledWith(9, {
+        assigneeUserId: 7,
+        issueTypeId: 8,
+      });
+    });
+
     it('should return null assignee and issue type for an unassigned, untyped card', async () => {
       const board = makeBoardRecord({ id: 9 });
       boardsRepository.findBoardDetail.mockResolvedValue(board as never);

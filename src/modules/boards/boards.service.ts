@@ -157,10 +157,10 @@ export class BoardsService {
       );
     }
 
-    const cards = await this.boardsRepository.findBoardCards(
-      boardId,
-      query.assigneeUserId,
-    );
+    const cards = await this.boardsRepository.findBoardCards(boardId, {
+      assigneeUserId: query.assigneeUserId,
+      issueTypeId: query.issueTypeId,
+    });
 
     return this.toBoardResponse(board, cards);
   }
@@ -189,10 +189,10 @@ export class BoardsService {
       );
     }
 
-    const cards = await this.boardsRepository.findBoardCards(
-      board.id,
-      query.assigneeUserId,
-    );
+    const cards = await this.boardsRepository.findBoardCards(board.id, {
+      assigneeUserId: query.assigneeUserId,
+      issueTypeId: query.issueTypeId,
+    });
 
     return this.toBoardResponse(board, cards);
   }

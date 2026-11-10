@@ -111,6 +111,12 @@ export const boardCardSelect = {
   },
 } satisfies Prisma.CardSelect;
 
+/** Bộ lọc thẻ của `findBoardCards`; trường bỏ trống thì không lọc theo nó. */
+export type BoardCardFilter = {
+  assigneeUserId?: number;
+  issueTypeId?: number;
+};
+
 type CreateBoardWithDefaultsParams = {
   dto: CreateBoardDto;
   userId: number;
@@ -225,12 +231,14 @@ export class BoardsRepository {
     });
   }
 
-  findBoardCards(boardId: number, assigneeUserId?: number) {
+  findBoardCards(boardId: number, filter: BoardCardFilter = {}) {
+    const { assigneeUserId, issueTypeId } = filter;
     return this.prisma.card.findMany({
       where: {
         boardId,
         deletedAt: null,
         ...(assigneeUserId ? { assigneeUserId } : {}),
+        ...(issueTypeId ? { issueTypeId } : {}),
       },
       orderBy: [{ columnId: 'asc' }, { position: 'asc' }],
       select: boardCardSelect,

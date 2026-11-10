@@ -194,13 +194,27 @@ export class UpdateBoardDto extends PartialType(CreateBoardDto) {
   columns?: ReorderColumnDto[];
 }
 
+/** Bộ lọc thẻ trên board (FE: thanh lọc của màn Kanban). Bỏ trống = không lọc. */
 export class GetBoardDetailQueryDto {
-  @ApiPropertyOptional({ example: 1 })
+  @ApiPropertyOptional({
+    example: 1,
+    description: 'Chỉ lấy thẻ giao cho user này',
+  })
   @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(1)
   assigneeUserId?: number;
+
+  @ApiPropertyOptional({
+    example: 8,
+    description: 'Chỉ lấy thẻ thuộc loại issue này',
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  issueTypeId?: number;
 }
 
 export class UpdateMemberRoleDto {
