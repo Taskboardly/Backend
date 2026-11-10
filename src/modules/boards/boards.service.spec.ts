@@ -13,7 +13,10 @@ import { DEFAULT_SAMPLE_BOARD_LOCALE } from './constants';
 import { makeBoardRecord } from '../../../test/factories/board.factory';
 import { makeJwtPayload } from '../../../test/factories/jwt-payload.factory';
 import { StorageService } from '@shared/storage/storage.service';
-import { mockStorageService } from '../../../test/factories/storage.factory';
+import {
+  mockStorageService,
+  publicFileUrl,
+} from '../../../test/factories/storage.factory';
 
 /**
  * Cover `duplicate` và `createSample` — các method còn lại
@@ -116,9 +119,14 @@ describe('BoardsService', () => {
           description: null,
           priority: null,
           assigneeUserId: null,
+          assignee: null,
+          issueTypeId: null,
+          issueType: null,
+          dueDate: null,
           position: 0,
           createdAt: new Date('2026-01-01T00:00:00Z'),
           updatedAt: new Date('2026-01-01T00:00:00Z'),
+          _count: { comments: 0 },
         },
       ] as never);
 
@@ -128,6 +136,92 @@ describe('BoardsService', () => {
       expect(result.boardCode).toBe('COPY');
       expect(result.columns[0].cards).toHaveLength(1);
       expect(result.columns[0].cards[0].title).toBe('Copied card');
+    });
+  });
+
+  describe('findOne', () => {
+    it('should return what each board card shows: assignee, issue type, due date and comment count', async () => {
+      const board = makeBoardRecord({ id: 9 });
+      boardsRepository.findBoardDetail.mockResolvedValue(board as never);
+      const dueDate = new Date('2026-11-04T00:00:00Z');
+      boardsRepository.findBoardCards.mockResolvedValue([
+        {
+          id: 11,
+          boardId: 9,
+          columnId: board.columns[0].id,
+          cardNumber: 3,
+          cardCode: 'TB-3',
+          title: 'Build the login API',
+          description: null,
+          priority: 3,
+          assigneeUserId: 8,
+          assignee: {
+            id: 8,
+            email: 'bob@example.com',
+            displayName: 'Bob',
+            avatar: 'avatars/8.png',
+          },
+          issueTypeId: 2,
+          issueType: { id: 2, boardId: 9, name: 'Bug', statusColor: 3 },
+          dueDate,
+          position: 0,
+          createdAt: new Date('2026-01-01T00:00:00Z'),
+          updatedAt: new Date('2026-01-01T00:00:00Z'),
+          _count: { comments: 4 },
+        },
+      ] as never);
+
+      const result = await service.findOne(user, 9, {});
+
+      expect(result.columns[0].cards[0]).toMatchObject({
+        assigneeUserId: 8,
+        assignee: {
+          id: 8,
+          email: 'bob@example.com',
+          displayName: 'Bob',
+          avatar: publicFileUrl('avatars/8.png'),
+        },
+        issueTypeId: 2,
+        issueType: { id: 2, name: 'Bug', statusColor: 3 },
+        dueDate,
+        countComment: 4,
+      });
+      expect(result.columns[0].cards[0]).not.toHaveProperty('_count');
+    });
+
+    it('should return null assignee and issue type for an unassigned, untyped card', async () => {
+      const board = makeBoardRecord({ id: 9 });
+      boardsRepository.findBoardDetail.mockResolvedValue(board as never);
+      boardsRepository.findBoardCards.mockResolvedValue([
+        {
+          id: 12,
+          boardId: 9,
+          columnId: board.columns[0].id,
+          cardNumber: 4,
+          cardCode: 'TB-4',
+          title: 'Plain card',
+          description: null,
+          priority: null,
+          assigneeUserId: null,
+          assignee: null,
+          issueTypeId: null,
+          issueType: null,
+          dueDate: null,
+          position: 0,
+          createdAt: new Date('2026-01-01T00:00:00Z'),
+          updatedAt: new Date('2026-01-01T00:00:00Z'),
+          _count: { comments: 0 },
+        },
+      ] as never);
+
+      const result = await service.findOne(user, 9, {});
+
+      expect(result.columns[0].cards[0]).toMatchObject({
+        assignee: null,
+        issueType: null,
+        dueDate: null,
+        countComment: 0,
+      });
     });
   });
 
@@ -205,9 +299,14 @@ describe('BoardsService', () => {
           description: null,
           priority: null,
           assigneeUserId: null,
+          assignee: null,
+          issueTypeId: null,
+          issueType: null,
+          dueDate: null,
           position: 0,
           createdAt: new Date('2026-01-01T00:00:00Z'),
           updatedAt: new Date('2026-01-01T00:00:00Z'),
+          _count: { comments: 0 },
         },
       ] as never);
 

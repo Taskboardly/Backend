@@ -1,6 +1,10 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { BoardMemberRole, BoardType } from '@prisma/client';
 import { StatusColor } from '@common/types';
+import {
+  CardIssueTypeResponseDto,
+  CardUserResponseDto,
+} from '@modules/cards/dto/card-response.dto';
 
 export class BoardMemberResponseDto {
   @ApiProperty({ example: 1 })
@@ -41,6 +45,28 @@ export class BoardCardResponseDto {
 
   @ApiPropertyOptional({ type: Number, nullable: true, example: 1 })
   assigneeUserId: number | null;
+
+  @ApiPropertyOptional({ type: CardUserResponseDto, nullable: true })
+  assignee: CardUserResponseDto | null;
+
+  @ApiPropertyOptional({ type: Number, nullable: true, example: 1 })
+  issueTypeId: number | null;
+
+  @ApiPropertyOptional({ type: CardIssueTypeResponseDto, nullable: true })
+  issueType: CardIssueTypeResponseDto | null;
+
+  @ApiPropertyOptional({
+    type: Date,
+    nullable: true,
+    example: '2026-05-30T00:00:00.000Z',
+  })
+  dueDate: Date | null;
+
+  @ApiProperty({
+    example: 2,
+    description: 'Số bình luận của người dùng (không tính bình luận hệ thống)',
+  })
+  countComment: number;
 
   @ApiProperty({ example: 0 })
   position: number;

@@ -1,6 +1,15 @@
 import { Injectable } from '@nestjs/common';
-import { BoardMemberRole, BoardType, Prisma } from '@prisma/client';
+import {
+  BoardMemberRole,
+  BoardType,
+  CommentType,
+  Prisma,
+} from '@prisma/client';
 import { PrismaService } from '@database/prisma/prisma.service';
+import {
+  cardIssueTypeSelect,
+  cardUserSelect,
+} from '@modules/cards/repositories/cards.repository';
 import {
   getOffsetPagination,
   toPaginatedResponse,
@@ -72,6 +81,11 @@ export const boardDetailSelect = {
   },
 } satisfies Prisma.BoardSelect;
 
+/**
+ * Dữ liệu một thẻ trên board: ngoài các trường cơ bản còn có những gì thẻ
+ * hiển thị (loại issue, hạn chót, người phụ trách, số bình luận). Thiếu các
+ * trường này thì FE chỉ thấy `assigneeUserId` (avatar "?") và không có ngày.
+ */
 export const boardCardSelect = {
   id: true,
   boardId: true,
@@ -82,9 +96,19 @@ export const boardCardSelect = {
   description: true,
   priority: true,
   assigneeUserId: true,
+  assignee: { select: cardUserSelect },
+  issueTypeId: true,
+  issueType: { select: cardIssueTypeSelect },
+  dueDate: true,
   position: true,
   createdAt: true,
   updatedAt: true,
+  _count: {
+    select: {
+      // Chỉ bình luận do người dùng viết; SYSTEM là nhật ký thay đổi tự sinh.
+      comments: { where: { deletedAt: null, type: CommentType.USER } },
+    },
+  },
 } satisfies Prisma.CardSelect;
 
 type CreateBoardWithDefaultsParams = {

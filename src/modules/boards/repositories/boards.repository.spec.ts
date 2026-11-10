@@ -1,5 +1,10 @@
 import { mockDeep, DeepMockProxy } from 'jest-mock-extended';
-import { BoardMemberRole, BoardType, StatusColor } from '@prisma/client';
+import {
+  BoardMemberRole,
+  BoardType,
+  CommentType,
+  StatusColor,
+} from '@prisma/client';
 import { PrismaService } from '@database/prisma/prisma.service';
 import { BoardsRepository } from './boards.repository';
 import {
@@ -145,6 +150,32 @@ describe('BoardsRepository', () => {
         where: { boardId: 1, deletedAt: null },
         orderBy: [{ columnId: 'asc' }, { position: 'asc' }],
         select: expect.any(Object),
+      });
+    });
+
+    it('should select what a board card shows: assignee, issue type, due date and user comment count', async () => {
+      prisma.card.findMany.mockResolvedValue([] as never);
+
+      await repository.findBoardCards(1);
+
+      const { select } = prisma.card.findMany.mock.calls[0][0] as {
+        select: Record<string, unknown>;
+      };
+      expect(select).toMatchObject({
+        assigneeUserId: true,
+        assignee: {
+          select: { id: true, email: true, displayName: true, avatar: true },
+        },
+        issueTypeId: true,
+        issueType: {
+          select: { id: true, boardId: true, name: true, statusColor: true },
+        },
+        dueDate: true,
+        _count: {
+          select: {
+            comments: { where: { deletedAt: null, type: CommentType.USER } },
+          },
+        },
       });
     });
 
