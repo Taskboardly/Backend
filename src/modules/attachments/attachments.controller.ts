@@ -50,6 +50,6 @@ export class AttachmentsController {
       'Content-Disposition',
       `${disposition}; filename="${encodeURIComponent(target.fileName)}"`,
     );
-    res.sendFile(target.absolutePath);
+    res.sendFile(target.path, { root: target.root });
   }
 }

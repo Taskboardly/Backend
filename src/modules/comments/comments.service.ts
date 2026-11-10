@@ -64,16 +64,23 @@ export class CommentsService {
 
     // Upload trước, tạo comment + attachment cùng lúc (nested write) —
     // nếu upload lỗi thì chưa có gì được ghi vào DB.
-    const prepared = await this.attachmentsService.uploadFiles(
+    const prepared = await this.attachmentsService.uploadFilesForCard(
+      cardId,
       files,
       user.userId,
     );
-    const comment = await this.commentsRepository.create(
-      cardId,
-      user.userId,
-      content,
-      prepared,
-    );
+    let comment: CommentRecord;
+    try {
+      comment = await this.commentsRepository.create(
+        cardId,
+        user.userId,
+        content,
+        prepared,
+      );
+    } catch (error) {
+      await this.attachmentsService.discardUploaded(prepared);
+      throw error;
+    }
 
     // Chỉ comment USER đi qua đây; comment SYSTEM (CardHistoryService) gọi thẳng
     // repository nên không bao giờ emit. Comment chỉ có file → excerpt ''.
@@ -142,7 +149,12 @@ export class CommentsService {
       id,
       dto.removeAttachmentIds,
     );
-    await this.attachmentsService.addFilesToComment(id, files, user.userId);
+    await this.attachmentsService.addFilesToComment(
+      id,
+      existing.cardId,
+      files,
+      user.userId,
+    );
 
     const updated = await this.commentsRepository.findActiveById(id);
     if (!updated) {

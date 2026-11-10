@@ -74,6 +74,8 @@ export const cardDetailSelect = {
   },
 } satisfies Prisma.CardSelect;
 
+export type ReservedCardCode = { cardNumber: number; cardCode: string };
+
 @Injectable()
 export class CardsRepository {
   constructor(private readonly prisma: PrismaService) {}
@@ -144,34 +146,18 @@ export class CardsRepository {
   async create(
     dto: CreateCardDto,
     userId: number,
+    { cardNumber, cardCode }: ReservedCardCode,
     attachments: UploadedAttachmentData[] = [],
   ) {
     const card = await this.prisma.$transaction(async (tx) => {
-      const board = await tx.board.update({
-        where: { id: dto.boardId },
-        data: { nextCardNumber: { increment: 1 } },
-        select: {
-          boardCode: true,
-          nextCardNumber: true,
-        },
-      });
-      const cardNumber = board.nextCardNumber - 1;
-      const lastCard = await tx.card.findFirst({
-        where: {
-          columnId: dto.columnId,
-          deletedAt: null,
-        },
-        orderBy: { position: 'desc' },
-        select: { position: true },
-      });
-      const position = lastCard ? lastCard.position + 1 : 0;
+      const position = await this.getNextPosition(tx, dto.columnId);
 
       return tx.card.create({
         data: {
           boardId: dto.boardId,
           columnId: dto.columnId,
           cardNumber,
-          cardCode: `${board.boardCode}-${cardNumber}`,
+          cardCode,
           title: dto.title,
           description: dto.description,
           priority: dto.priority,
@@ -192,6 +178,21 @@ export class CardsRepository {
     });
 
     return card;
+  }
+
+  /**
+   * Cấp số card trước khi tạo (update tăng nguyên tử nên không trùng khi tạo
+   * đồng thời). Tách khỏi `create` vì file đính kèm cần mã card lúc upload, và
+   * không nên giữ transaction + khoá board suốt thời gian upload.
+   */
+  async reserveCardCode(boardId: number): Promise<ReservedCardCode> {
+    const board = await this.prisma.board.update({
+      where: { id: boardId },
+      data: { nextCardNumber: { increment: 1 } },
+      select: { boardCode: true, nextCardNumber: true },
+    });
+    const cardNumber = board.nextCardNumber - 1;
+    return { cardNumber, cardCode: `${board.boardCode}-${cardNumber}` };
   }
 
   async update(cardId: number, dto: UpdateCardDto, columnChanged: boolean) {
@@ -334,10 +335,17 @@ export class CardsRepository {
     return values && values.length > 0 ? { [field]: { in: values } } : {};
   }
 
+  /**
+   * Vị trí cuối cột. Khoá hàng column tới hết transaction để hai lần thêm card
+   * đồng thời vào cùng cột không cùng đọc một lastCard rồi nhận trùng position
+   * (không có unique index trên position). NO KEY UPDATE: tuần tự hoá các lần
+   * thêm với nhau mà không chặn kiểm tra khoá ngoại của transaction khác.
+   */
   private async getNextPosition(
     tx: Prisma.TransactionClient,
     columnId: number,
   ): Promise<number> {
+    await tx.$queryRaw`SELECT 1 FROM "columns" WHERE "id" = ${columnId} FOR NO KEY UPDATE`;
     const lastCard = await tx.card.findFirst({
       where: {
         columnId,

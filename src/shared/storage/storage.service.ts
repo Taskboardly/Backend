@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
-import { Injectable, Logger } from '@nestjs/common';
+import { mkdir, rm, stat, writeFile } from 'node:fs/promises';
+import { dirname, join, relative, resolve, sep } from 'node:path';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   DeleteObjectCommand,
@@ -23,6 +23,12 @@ export type UploadInput = {
    * S3_KEY_PREFIX) có thể để private, tải qua endpoint có kiểm quyền.
    */
   kind?: 'avatar' | 'attachment';
+  /**
+   * Thư mục con theo chủ sở hữu: mã card cho attachment, user id cho avatar
+   * (`attachments/TASK-12/<uuid>.pdf`, `avatars/7/<uuid>.png`). Key lưu nguyên
+   * trong DB nên file cũ ở chỗ cũ vẫn tải được bình thường.
+   */
+  folder?: string;
 };
 
 const AVATAR_PREFIX = 'avatars';
@@ -48,7 +54,8 @@ const GOOGLE_PICTURE_URL = /^https:\/\/[a-z0-9.-]+\.googleusercontent\.com\//i;
 
 export type AccessTarget =
   | { type: 'redirect'; url: string }
-  | { type: 'local'; absolutePath: string };
+  /** `path` tương đối với `root`: gửi bằng `res.sendFile(path, { root })`. */
+  | { type: 'local'; root: string; path: string };
 
 type StorageDriver = 'local' | 's3';
 
@@ -109,12 +116,15 @@ export class StorageService {
     // Đuôi theo mimetype đã qua allow-list, KHÔNG theo tên gốc client gửi
     // (`x.html` khai image/png sẽ thành `<uuid>.png`, không phải `.html`).
     const ext = resolveStoredExtension(input.mimeType);
-    // Key giống nhau ở cả hai driver (`avatars/<uuid>.png`, `attachments/<uuid>.png`)
+    // Key giống nhau ở cả hai driver (`avatars/7/<uuid>.png`, `attachments/TASK-12/<uuid>.png`)
     // để chuyển local → S3 chỉ cần copy thư mục uploads lên bucket, không sửa DB.
     const prefix =
       input.kind === 'avatar' ? AVATAR_PREFIX : this.s3Options.keyPrefix;
-    const filename = `${randomUUID()}${ext}`;
-    const key = prefix ? `${prefix}/${filename}` : filename;
+    // Không để `/` hay `..` lọt vào key: local driver ghép key thành đường dẫn đĩa.
+    const folder = input.folder?.replace(/[^A-Za-z0-9_-]/g, '_');
+    const key = [prefix, folder, `${randomUUID()}${ext}`]
+      .filter(Boolean)
+      .join('/');
 
     if (this.driver === 's3') {
       return this.uploadToS3(key, input);
@@ -233,10 +243,22 @@ export class StorageService {
       return { type: 'redirect', url };
     }
 
-    return {
-      type: 'local',
-      absolutePath: join(process.cwd(), this.uploadDir, key),
-    };
+    // Trả root + đường dẫn tương đối: sendFile chỉ xét phần tương đối nên
+    // không lọt ra ngoài thư mục upload và không vướng thư mục dấu chấm ở
+    // đường dẫn cha. File không còn trên đĩa → 404 thay vì lỗi 500 từ sendFile.
+    const root = resolve(this.uploadDir);
+    const absolutePath = resolve(root, key);
+    const isFile =
+      absolutePath.startsWith(`${root}${sep}`) &&
+      (await stat(absolutePath).then(
+        (stats) => stats.isFile(),
+        () => false,
+      ));
+    if (!isFile) {
+      throw new NotFoundException('File not found');
+    }
+
+    return { type: 'local', root, path: relative(root, absolutePath) };
   }
 
   private getS3Client(): S3Client {

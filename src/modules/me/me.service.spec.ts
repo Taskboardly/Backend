@@ -216,6 +216,7 @@ describe('MeService', () => {
         mimeType: 'image/png',
         buffer: file.buffer,
         kind: 'avatar',
+        folder: '7',
       });
       expect(usersService.updateProfile).toHaveBeenCalledWith(7, {
         avatar: 'avatar-key.png',
@@ -253,6 +254,32 @@ describe('MeService', () => {
       await service.uploadAvatar(user, file);
 
       expect(storageService.delete).toHaveBeenCalledWith('avatars/old.png');
+    });
+
+    it('should still return the new profile when deleting the previous avatar fails', async () => {
+      const user = makeJwtPayload({ userId: 7 });
+      const file = {
+        originalname: 'avatar.png',
+        mimetype: 'image/png',
+        buffer: Buffer.from('fake-image'),
+      } as UploadedFile;
+      usersService.findExistingById.mockResolvedValue(
+        makeUserEntity({ id: 7, avatar: 'avatars/old.png' }),
+      );
+      storageService.upload.mockResolvedValue({
+        key: 'avatars/7/new.png',
+        url: 'https://storage.example.com/avatars/7/new.png',
+      });
+      usersService.updateProfile.mockResolvedValue(
+        makeUserEntity({ id: 7, avatar: 'avatars/7/new.png' }),
+      );
+      storageService.isStoredKey.mockReturnValue(true);
+      storageService.delete.mockRejectedValue(new Error('s3 down'));
+
+      const result = await service.uploadAvatar(user, file);
+
+      expect(storageService.delete).toHaveBeenCalledWith('avatars/old.png');
+      expect(result).toBeInstanceOf(MeProfileDto);
     });
 
     it('should leave a Google profile picture URL alone when replacing it', async () => {

@@ -63,60 +63,106 @@ export class AttachmentsService {
    * KHÔNG đụng DB — dùng để ghép vào nested-write khi tạo mới comment/card,
    * đảm bảo record cha + attachment cùng thành công hoặc cùng thất bại,
    * tránh tạo "record mồ côi" nếu upload file lỗi.
+   * File của một card (kể cả từ comment) nằm chung thư mục `cardCode`.
+   * Caller ghi DB lỗi sau bước này thì gọi `discardUploaded` để dọn file.
    */
   async uploadFiles(
     files: UploadedFile[] | undefined,
-    userId?: number,
+    cardCode: string,
+    userId: number,
   ): Promise<UploadedAttachmentData[]> {
     if (!files || files.length === 0) return [];
 
     const prepared: UploadedAttachmentData[] = [];
-    for (const file of files) {
-      if (!file.buffer) continue;
-      const { key } = await this.storageService.upload({
-        filename: file.originalname,
-        mimeType: file.mimetype,
-        buffer: file.buffer,
-      });
-      prepared.push({
-        fileName: file.originalname,
-        fileKey: key,
-        mimeType: file.mimetype,
-        fileSize: file.size,
-        uploadedByUserId: userId,
-      });
+    try {
+      for (const file of files) {
+        if (!file.buffer) continue;
+        const { key } = await this.storageService.upload({
+          filename: file.originalname,
+          mimeType: file.mimetype,
+          buffer: file.buffer,
+          folder: cardCode,
+        });
+        prepared.push({
+          fileName: file.originalname,
+          fileKey: key,
+          mimeType: file.mimetype,
+          fileSize: file.size,
+          uploadedByUserId: userId,
+        });
+      }
+    } catch (error) {
+      // Các file trước đã lên storage nhưng sẽ không có bản ghi nào trỏ tới.
+      await this.discardUploaded(prepared);
+      throw error;
     }
     return prepared;
+  }
+
+  /** Như `uploadFiles`, cho nơi chỉ có id của card (comment). */
+  async uploadFilesForCard(
+    cardId: number,
+    files: UploadedFile[] | undefined,
+    userId: number,
+  ): Promise<UploadedAttachmentData[]> {
+    if (!files || files.length === 0) return [];
+
+    const cardCode = await this.attachmentsRepository.findCardCode(cardId);
+    if (!cardCode) {
+      throw new BusinessException(
+        ErrorCode.CARD_NOT_FOUND,
+        HttpStatus.NOT_FOUND,
+      );
+    }
+    return this.uploadFiles(files, cardCode, userId);
+  }
+
+  /**
+   * Xoá file vừa upload khi bản ghi sở hữu chúng không được tạo (file sau
+   * upload lỗi, ghi DB lỗi) — không để file mồ côi trong thư mục của card.
+   */
+  async discardUploaded(uploaded: Array<{ fileKey: string }>): Promise<void> {
+    await this.deleteStoredFiles(uploaded);
   }
 
   /** Thêm file mới vào một comment đã tồn tại (dùng khi sửa comment). */
   async addFilesToComment(
     commentId: number,
+    cardId: number,
     files: UploadedFile[] | undefined,
     userId: number,
   ): Promise<AttachmentResponseDto[]> {
-    const prepared = await this.uploadFiles(files, userId);
-    if (prepared.length === 0) return [];
-
-    const created = await this.attachmentsRepository.createMany(
-      prepared.map((row) => ({ ...row, commentId })),
-    );
-    return created.map((attachment) => this.toResponse(attachment, userId));
+    const prepared = await this.uploadFilesForCard(cardId, files, userId);
+    return this.saveUploaded(prepared, { commentId }, userId);
   }
 
   /** Thêm file mới vào một ticket đã tồn tại (dùng khi sửa ticket). */
   async addFilesToCard(
     cardId: number,
+    cardCode: string,
     files: UploadedFile[] | undefined,
     userId: number,
   ): Promise<AttachmentResponseDto[]> {
-    const prepared = await this.uploadFiles(files, userId);
+    const prepared = await this.uploadFiles(files, cardCode, userId);
+    return this.saveUploaded(prepared, { cardId }, userId);
+  }
+
+  private async saveUploaded(
+    prepared: UploadedAttachmentData[],
+    owner: { cardId: number } | { commentId: number },
+    userId: number,
+  ): Promise<AttachmentResponseDto[]> {
     if (prepared.length === 0) return [];
 
-    const created = await this.attachmentsRepository.createMany(
-      prepared.map((row) => ({ ...row, cardId })),
-    );
-    return created.map((attachment) => this.toResponse(attachment, userId));
+    try {
+      const created = await this.attachmentsRepository.createMany(
+        prepared.map((row) => ({ ...row, ...owner })),
+      );
+      return created.map((attachment) => this.toResponse(attachment, userId));
+    } catch (error) {
+      await this.discardUploaded(prepared);
+      throw error;
+    }
   }
 
   async removeFromComment(commentId: number, ids?: number[]): Promise<void> {
@@ -140,20 +186,20 @@ export class AttachmentsService {
   }
 
   /**
-   * Bản ghi đã soft-delete thì không tải được nữa (mọi truy vấn lọc deletedAt),
-   * giữ file thật chỉ tốn chỗ trên đĩa dùng chung với Postgres → xoá luôn.
+   * File không còn bản ghi nào dùng (attachment đã soft-delete, hoặc upload
+   * xong nhưng không lưu được) chỉ tốn chỗ trong storage → xoá luôn.
    * Lỗi xoá file không làm hỏng request (file mồ côi vô hại, chỉ tốn chỗ): log.
    */
   private async deleteStoredFiles(
-    rows: Array<{ id: number; fileKey: string }>,
+    rows: Array<{ fileKey: string }>,
   ): Promise<void> {
     await Promise.all(
-      rows.map(async (row) => {
+      rows.map(async ({ fileKey }) => {
         try {
-          await this.storageService.delete(row.fileKey);
+          await this.storageService.delete(fileKey);
         } catch (error) {
           this.logger.warn(
-            `Could not delete stored file of attachment ${row.id}: ${
+            `Could not delete stored file ${fileKey}: ${
               error instanceof Error ? error.message : String(error)
             }`,
           );

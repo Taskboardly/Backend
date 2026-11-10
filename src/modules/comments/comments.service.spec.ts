@@ -32,7 +32,7 @@ describe('CommentsService', () => {
     cardsService = mock<CardsService>();
     attachmentsService = mock<AttachmentsService>();
     storageService = mockStorageService();
-    attachmentsService.uploadFiles.mockResolvedValue([]);
+    attachmentsService.uploadFilesForCard.mockResolvedValue([]);
     attachmentsService.addFilesToComment.mockResolvedValue([]);
     attachmentsService.removeFromComment.mockResolvedValue(undefined);
     attachmentsService.toResponse.mockImplementation((a) => ({
@@ -77,7 +77,11 @@ describe('CommentsService', () => {
         1,
         BOARD_CONTRIBUTOR_ROLES,
       );
-      expect(attachmentsService.uploadFiles).toHaveBeenCalledWith(undefined, 7);
+      expect(attachmentsService.uploadFilesForCard).toHaveBeenCalledWith(
+        1,
+        undefined,
+        7,
+      );
       expect(commentsRepository.create).toHaveBeenCalledWith(1, 7, 'Hello', []);
       expect(result).toEqual({
         id: record.id,
@@ -109,19 +113,46 @@ describe('CommentsService', () => {
         },
       ];
       cardsService.ensureCardAccessible.mockResolvedValue(1);
-      attachmentsService.uploadFiles.mockResolvedValue(prepared);
+      attachmentsService.uploadFilesForCard.mockResolvedValue(prepared);
       commentsRepository.create.mockResolvedValue(record);
       const files = [{ originalname: 'a.png' }] as never;
 
       await service.create(user, 1, { content: 'Hello' }, files);
 
-      expect(attachmentsService.uploadFiles).toHaveBeenCalledWith(files, 7);
+      expect(attachmentsService.uploadFilesForCard).toHaveBeenCalledWith(
+        1,
+        files,
+        7,
+      );
       expect(commentsRepository.create).toHaveBeenCalledWith(
         1,
         7,
         'Hello',
         prepared,
       );
+    });
+
+    it('should remove the uploaded files when saving the comment fails', async () => {
+      const user = makeJwtPayload({ userId: 7 });
+      const prepared = [
+        {
+          fileName: 'a.png',
+          fileKey: 'attachments/TASK-1/a.png',
+          mimeType: 'image/png',
+          fileSize: 10,
+          uploadedByUserId: 7,
+        },
+      ];
+      cardsService.ensureCardAccessible.mockResolvedValue(1);
+      attachmentsService.uploadFilesForCard.mockResolvedValue(prepared);
+      commentsRepository.create.mockRejectedValue(new Error('db down'));
+
+      await expect(
+        service.create(user, 1, { content: 'Hello' }, [
+          { originalname: 'a.png' },
+        ] as never),
+      ).rejects.toThrow('db down');
+      expect(attachmentsService.discardUploaded).toHaveBeenCalledWith(prepared);
     });
 
     it('should throw when there is no content and no attachment', async () => {
@@ -291,6 +322,7 @@ describe('CommentsService', () => {
       expect(commentsRepository.update).not.toHaveBeenCalled();
       expect(attachmentsService.addFilesToComment).toHaveBeenCalledWith(
         5,
+        existing.cardId,
         files,
         1,
       );
