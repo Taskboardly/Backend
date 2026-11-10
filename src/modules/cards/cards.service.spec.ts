@@ -1,3 +1,4 @@
+import { StatusColor } from '@prisma/client';
 import { mock, MockProxy } from 'jest-mock-extended';
 import { HttpStatus } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
@@ -334,6 +335,43 @@ describe('CardsService', () => {
       expect(result.assignee).toBeNull();
       expect(result.issueType).toBeNull();
       expect(result.version).toBeNull();
+    });
+
+    it('should return issueTypeId and versionId next to the issue type and version objects', async () => {
+      const record: any = makeCardRecord({
+        id: 6,
+        issueTypeId: 3,
+        issueType: {
+          id: 3,
+          boardId: 1,
+          name: 'Bug',
+          statusColor: StatusColor.RED,
+        },
+        versionId: 5,
+        version: { id: 5, boardId: 1, name: 'v1.0' },
+      });
+      cardsRepository.findActiveById.mockResolvedValue(record);
+      boardAccessService.ensureMember.mockResolvedValue(undefined as never);
+
+      const result = await service.findOne(user, 6);
+
+      expect(result).toMatchObject({
+        issueTypeId: 3,
+        issueType: { id: 3, name: 'Bug' },
+        versionId: 5,
+        version: { id: 5, name: 'v1.0' },
+      });
+    });
+
+    it('should return null ids when the card has no issue type or version', async () => {
+      const record: any = makeCardRecord({ id: 7 });
+      cardsRepository.findActiveById.mockResolvedValue(record);
+      boardAccessService.ensureMember.mockResolvedValue(undefined as never);
+
+      const result = await service.findOne(user, 7);
+
+      expect(result.issueTypeId).toBeNull();
+      expect(result.versionId).toBeNull();
     });
   });
 

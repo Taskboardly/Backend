@@ -530,8 +530,12 @@ export class CardsService {
       priority: card.priority,
       assigneeUserId: card.assigneeUserId,
       assignee: this.toUserResponse(card.assignee),
+      // FE dùng id (không phải object) làm giá trị cho ô chọn Issue Type /
+      // Version ở chi tiết và form sửa; thiếu id thì ô hiện trống.
+      issueTypeId: card.issueTypeId,
       issueType: this.toIssueTypeResponse(card.issueType),
       column: this.toColumnResponse(card.column),
+      versionId: card.versionId,
       version: this.toVersionResponse(card.version),
       startDate: card.startDate,
       dueDate: card.dueDate,
