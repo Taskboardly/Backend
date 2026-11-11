@@ -222,7 +222,10 @@ export class AuthService {
    *   nếu chưa, cấp token như login thường, AUTHENTICATED.
    */
   async loginWithGoogle(dto: GoogleLoginDto): Promise<GoogleLoginResponse> {
-    const profile = await this.googleAuthService.verifyIdToken(dto.idToken);
+    // DTO bảo đảm có ít nhất một trong hai token.
+    const profile = dto.accessToken
+      ? await this.googleAuthService.verifyAccessToken(dto.accessToken)
+      : await this.googleAuthService.verifyIdToken(dto.idToken ?? '');
 
     // Email Google chưa xác minh thì không thể dùng để ghép với tài khoản sẵn có.
     if (!profile.emailVerified) {

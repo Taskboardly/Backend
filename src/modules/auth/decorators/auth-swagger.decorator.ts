@@ -79,7 +79,7 @@ export function ApiGoogleLoginDocs() {
     ApiOperation({
       summary: 'Sign in / sign up with Google',
       description:
-        'Verify a Google ID token. New (or not yet verified) accounts are created inactive and ' +
+        'Verify a Google ID token or a Google OAuth access token (scopes openid email profile). New (or not yet verified) accounts are created inactive and ' +
         'receive the same verification email as a normal registration (status PENDING_VERIFICATION). ' +
         'Verified accounts are logged in: cookies are set and tokens returned (status AUTHENTICATED). ' +
         'An existing email/password account with the same verified email is linked to the Google account.',
@@ -88,7 +88,7 @@ export function ApiGoogleLoginDocs() {
       description: 'Logged in, or verification email sent.',
     }),
     ApiBadRequestResponse({
-      description: 'Missing idToken.',
+      description: 'Missing both idToken and accessToken.',
       type: ApiErrorResponseDto,
     }),
     ApiUnauthorizedResponse({

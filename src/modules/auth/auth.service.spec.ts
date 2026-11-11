@@ -330,6 +330,23 @@ describe('AuthService', () => {
       googleAuthService.verifyIdToken.mockResolvedValue(profile);
     });
 
+    it('should verify an access token instead of an ID token when one is sent', async () => {
+      googleAuthService.verifyAccessToken.mockResolvedValue({
+        ...profile,
+        emailVerified: false,
+      });
+
+      await expect(
+        service.loginWithGoogle({ accessToken: 'google-access-token' }),
+      ).rejects.toMatchObject({
+        response: { errorCode: ErrorCode.GOOGLE_EMAIL_NOT_VERIFIED },
+      });
+      expect(googleAuthService.verifyAccessToken).toHaveBeenCalledWith(
+        'google-access-token',
+      );
+      expect(googleAuthService.verifyIdToken).not.toHaveBeenCalled();
+    });
+
     it('should propagate the verification error when the Google token is invalid', async () => {
       googleAuthService.verifyIdToken.mockRejectedValue(
         new BusinessException(
