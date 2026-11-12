@@ -18,10 +18,25 @@ describe('GoogleLoginDto', () => {
     expect(errors).toHaveLength(0);
   });
 
-  it('should fail validation when idToken is missing', async () => {
-    const { errors } = await validateDto({});
+  it('should pass validation with only a non-empty accessToken', async () => {
+    const { errors } = await validateDto({ accessToken: 'ya29.token' });
 
-    expect(errors.some((e) => e.property === 'idToken')).toBe(true);
+    expect(errors).toHaveLength(0);
+  });
+
+  it('should fail validation when both tokens are missing', async () => {
+    const { errors } = await validateDto({});
+    const properties = errors.map((e) => e.property);
+
+    expect(properties).toEqual(
+      expect.arrayContaining(['idToken', 'accessToken']),
+    );
+  });
+
+  it('should fail validation when accessToken is empty', async () => {
+    const { errors } = await validateDto({ accessToken: '' });
+
+    expect(errors.some((e) => e.property === 'accessToken')).toBe(true);
   });
 
   it('should fail validation when idToken is empty', async () => {
