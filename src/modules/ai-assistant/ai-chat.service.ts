@@ -10,6 +10,7 @@ import {
   BoardAccessService,
 } from '@modules/boards/board-access.service';
 import { AiStreamEvent } from './ai-stream-event';
+import { LlmApiError } from './llm/llm-api-error';
 import {
   AiConversationsService,
   titleFromContent,
@@ -251,6 +252,34 @@ export class AiChatService {
     }
   }
 
+  /** Lỗi HTTP từ provider không có SDK (Gemini, OpenAI-compatible). */
+  private toProviderErrorEvent(status: number, message: string): AiStreamEvent {
+    // Gemini trả 400 "Please pass a valid API key" thay vì 401.
+    const badKey = status === 400 && /api[ _-]?key/i.test(message);
+    if (status === 401 || status === 403 || badKey) {
+      this.logger.error(`LLM authentication failed (${status})`, message);
+      return {
+        type: 'error',
+        code: 'AI_AUTH_FAILED',
+        message: 'AI provider rejected the API key.',
+      };
+    }
+    if (status === 429) {
+      this.logger.warn(`LLM rate limited: ${message}`);
+      return {
+        type: 'error',
+        code: 'AI_RATE_LIMITED',
+        message: 'AI provider rate limit reached. Please retry in a moment.',
+      };
+    }
+    this.logger.error(`LLM API error ${status}`, message);
+    return {
+      type: 'error',
+      code: 'AI_UPSTREAM_ERROR',
+      message: 'AI provider returned an error. Please try again.',
+    };
+  }
+
   private async persistAssistantTurn(
     conversation: { id: number } | null,
     recorder: BlockRecorder,
@@ -295,6 +324,9 @@ export class AiChatService {
   }
 
   private toErrorEvent(error: unknown): AiStreamEvent {
+    if (error instanceof LlmApiError) {
+      return this.toProviderErrorEvent(error.status, error.message);
+    }
     if (error instanceof Anthropic.AuthenticationError) {
       this.logger.error('Anthropic authentication failed', error.message);
       return {

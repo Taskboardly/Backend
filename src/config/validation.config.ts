@@ -128,12 +128,19 @@ export const validationSchema = Joi.object({
     .default('Asia/Ho_Chi_Minh'),
   NOTIFICATION_RETENTION_DAYS: Joi.number().integer().min(1).default(90),
   BULL_BOARD_ENABLED: Joi.string().valid('true', 'false').default('false'),
-  AI_PROVIDER: Joi.string().valid('claude').default('claude'),
+  AI_PROVIDER: Joi.string()
+    .valid('claude', 'gemini', 'openai-compatible')
+    .default('claude'),
   // Để trống được: app vẫn boot, endpoint AI sẽ báo AI_NOT_CONFIGURED.
   ANTHROPIC_API_KEY: Joi.string().allow('').optional(),
   // Tuỳ chọn: bắt buộc nếu key không gắn workspace (Anthropic trả 400 yêu cầu header).
   ANTHROPIC_WORKSPACE_ID: Joi.string().allow('').optional(),
-  AI_MODEL: Joi.string().default('claude-opus-5-5'),
+  // Key + endpoint cho AI_PROVIDER=gemini / openai-compatible.
+  // gemini tự dùng endpoint của Google nếu để trống AI_BASE_URL.
+  AI_API_KEY: Joi.string().allow('').optional(),
+  AI_BASE_URL: Joi.string().uri().allow('').optional(),
+  // Để trống → mặc định theo provider (xem ai.config.ts).
+  AI_MODEL: Joi.string().allow('').optional(),
   AI_MODEL_LIGHT: Joi.string().default('claude-haiku-4-5'),
   AI_MAX_OUTPUT_TOKENS: Joi.number().integer().min(1024).default(8000),
   // Trần chi phí theo tài khoản: lượt /ai/chat mỗi user mỗi ngày (UTC), 0 = tắt.
