@@ -1,0 +1,395 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { ConfigKey } from '@common/enums/config-key.enum';
+import { AiUsage } from '../ai-stream-event';
+import { ToolInputError } from '../tools/tool-context';
+import { LlmApiError } from './llm-api-error';
+import { LlmChatOptions, LlmProvider, LlmTool } from './llm-provider.interface';
+
+/** Số vòng gọi tool tối đa trong một lượt chat (giống ClaudeProvider). */
+const MAX_TOOL_ITERATIONS = 8;
+/** Thử lại khi provider quá tải / chạm hạn mức (free tier hay gặp 429, 503). */
+const MAX_RETRIES = 2;
+const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
+
+type ToolCall = {
+  id: string;
+  type: 'function';
+  function: { name: string; arguments: string };
+  /** Gemini gửi kèm thought signature, phải gửi trả nguyên vẹn ở lượt sau. */
+  extra_content?: unknown;
+};
+
+type ChatMessage =
+  | { role: 'system' | 'user'; content: string }
+  | { role: 'assistant'; content: string | null; tool_calls?: ToolCall[] }
+  | { role: 'tool'; tool_call_id: string; content: string };
+
+type StreamChunk = {
+  choices?: Array<{
+    delta?: {
+      content?: string | null;
+      tool_calls?: Array<{
+        index?: number;
+        id?: string;
+        function?: { name?: string; arguments?: string };
+        extra_content?: unknown;
+      }>;
+    };
+    finish_reason?: string | null;
+  }>;
+  usage?: {
+    prompt_tokens?: number;
+    completion_tokens?: number;
+    prompt_tokens_details?: { cached_tokens?: number };
+  } | null;
+};
+
+type TurnResult = {
+  text: string;
+  toolCalls: ToolCall[];
+  finishReason: string | null;
+};
+
+/**
+ * Provider cho mọi API theo chuẩn OpenAI Chat Completions (Gemini, Groq,
+ * OpenRouter…). Gọi bằng `fetch` + đọc SSE, không cần SDK riêng.
+ */
+@Injectable()
+export class OpenAiCompatibleProvider extends LlmProvider {
+  private readonly logger = new Logger(OpenAiCompatibleProvider.name);
+
+  constructor(private readonly config: ConfigService) {
+    super();
+  }
+
+  isConfigured(): boolean {
+    return (
+      !!this.config.get<string>(ConfigKey.AI_API_KEY) &&
+      !!this.config.get<string>(ConfigKey.AI_BASE_URL) &&
+      !!this.config.get<string>(ConfigKey.AI_MODEL)
+    );
+  }
+
+  async chat(options: LlmChatOptions): Promise<AiUsage> {
+    const tools = options.tools.map((tool) => ({
+      type: 'function' as const,
+      function: {
+        name: tool.name,
+        description: tool.description,
+        parameters: toProviderSchema(tool.inputSchema),
+      },
+    }));
+    const messages: ChatMessage[] = [
+      { role: 'system', content: options.system },
+      ...options.messages.map((message) => ({
+        role: message.role,
+        content: message.content,
+      })),
+    ];
+
+    const usage: AiUsage = {
+      inputTokens: 0,
+      outputTokens: 0,
+      cacheReadTokens: 0,
+      iterations: 0,
+    };
+
+    for (let iteration = 0; iteration < MAX_TOOL_ITERATIONS; iteration++) {
+      const turn = await this.streamTurn(options, messages, tools, usage);
+      usage.iterations += 1;
+
+      if (turn.finishReason === 'content_filter') {
+        options.emit({
+          type: 'error',
+          code: 'AI_REFUSED',
+          message: 'The assistant declined this request.',
+        });
+        break;
+      }
+
+      if (turn.finishReason === 'length' && turn.toolCalls.length > 0) {
+        options.emit({
+          type: 'error',
+          code: 'AI_OUTPUT_TRUNCATED',
+          message: 'The response was cut off. Please try a shorter request.',
+        });
+        break;
+      }
+
+      // Gemini đôi khi trả finish_reason "stop" kèm tool_calls → dựa vào tool_calls.
+      if (turn.toolCalls.length === 0) {
+        break;
+      }
+
+      messages.push({
+        role: 'assistant',
+        content: turn.text || null,
+        tool_calls: turn.toolCalls,
+      });
+      for (const toolCall of turn.toolCalls) {
+        messages.push({
+          role: 'tool',
+          tool_call_id: toolCall.id,
+          content: await this.runTool(options, toolCall),
+        });
+      }
+    }
+
+    return usage;
+  }
+
+  private async streamTurn(
+    options: LlmChatOptions,
+    messages: ChatMessage[],
+    tools: unknown[],
+    usage: AiUsage,
+  ): Promise<TurnResult> {
+    const response = await this.request(
+      {
+        model: this.config.get<string>(ConfigKey.AI_MODEL),
+        max_tokens:
+          this.config.get<number>(ConfigKey.AI_MAX_OUTPUT_TOKENS) ?? 8000,
+        messages,
+        ...(tools.length > 0 ? { tools } : {}),
+        stream: true,
+        stream_options: { include_usage: true },
+      },
+      options.signal,
+    );
+
+    const result: TurnResult = { text: '', toolCalls: [], finishReason: null };
+    const byIndex = new Map<number, ToolCall>();
+
+    for await (const chunk of readSse(response, options.signal)) {
+      if (chunk.usage) {
+        usage.inputTokens += chunk.usage.prompt_tokens ?? 0;
+        usage.outputTokens += chunk.usage.completion_tokens ?? 0;
+        usage.cacheReadTokens +=
+          chunk.usage.prompt_tokens_details?.cached_tokens ?? 0;
+      }
+      const choice = chunk.choices?.[0];
+      if (!choice) continue;
+      if (choice.finish_reason) result.finishReason = choice.finish_reason;
+
+      const delta = choice.delta;
+      if (delta?.content) {
+        result.text += delta.content;
+        options.emit({ type: 'token', text: delta.content });
+      }
+
+      for (const part of delta?.tool_calls ?? []) {
+        // Có provider không gửi `index` → coi mỗi part có id mới là một call mới.
+        const index =
+          part.index ??
+          (part.id && ![...byIndex.values()].some((c) => c.id === part.id)
+            ? byIndex.size
+            : Math.max(byIndex.size - 1, 0));
+        let call = byIndex.get(index);
+        if (!call) {
+          call = {
+            id: part.id || `call_${usage.iterations}_${index}`,
+            type: 'function',
+            function: { name: '', arguments: '' },
+          };
+          byIndex.set(index, call);
+          result.toolCalls.push(call);
+        }
+        if (part.function?.name) call.function.name += part.function.name;
+        if (part.function?.arguments) {
+          call.function.arguments += part.function.arguments;
+        }
+        if (part.extra_content !== undefined) {
+          call.extra_content = part.extra_content;
+        }
+      }
+    }
+
+    return result;
+  }
+
+  /** POST /chat/completions, thử lại với lỗi tạm thời trước khi stream bắt đầu. */
+  private async request(
+    body: Record<string, unknown>,
+    signal?: AbortSignal,
+  ): Promise<Response> {
+    const baseUrl = this.config
+      .getOrThrow<string>(ConfigKey.AI_BASE_URL)
+      .replace(/\/+$/, '');
+    const apiKey = this.config.getOrThrow<string>(ConfigKey.AI_API_KEY);
+
+    for (let attempt = 0; ; attempt++) {
+      const response = await fetch(`${baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify(body),
+        signal,
+      });
+      if (response.ok && response.body) {
+        return response;
+      }
+
+      const message = extractErrorMessage(await response.text());
+      if (attempt < MAX_RETRIES && RETRYABLE_STATUS.has(response.status)) {
+        this.logger.warn(
+          `LLM API ${response.status}, retry ${attempt + 1}: ${message}`,
+        );
+        await sleep(1000 * 2 ** attempt, signal);
+        continue;
+      }
+      throw new LlmApiError(response.status, message);
+    }
+  }
+
+  private async runTool(
+    options: LlmChatOptions,
+    toolCall: ToolCall,
+  ): Promise<string> {
+    const tool: LlmTool | undefined = options.tools.find(
+      (item) => item.name === toolCall.function.name,
+    );
+    if (!tool) {
+      return `Error: unknown tool "${toolCall.function.name}".`;
+    }
+
+    options.emit({
+      type: 'tool_start',
+      id: toolCall.id,
+      name: tool.name,
+      label: tool.label,
+    });
+
+    try {
+      let input: unknown;
+      try {
+        input = toolCall.function.arguments
+          ? JSON.parse(toolCall.function.arguments)
+          : {};
+      } catch {
+        throw new ToolInputError(
+          'Tool arguments were not valid JSON. Call the tool again with a valid JSON object.',
+        );
+      }
+
+      const result = await tool.run(input);
+      options.emit({
+        type: 'tool_result',
+        id: toolCall.id,
+        name: tool.name,
+        ok: true,
+        summary: result.summary,
+      });
+      for (const event of result.events ?? []) {
+        options.emit(event);
+      }
+      return result.content;
+    } catch (error) {
+      const isInputError = error instanceof ToolInputError;
+      const message = isInputError
+        ? error.message
+        : 'Tool failed unexpectedly. Tell the user and suggest trying again.';
+
+      if (!isInputError) {
+        this.logger.error(
+          `Tool ${tool.name} failed`,
+          error instanceof Error ? error.stack : String(error),
+        );
+      }
+
+      options.emit({
+        type: 'tool_result',
+        id: toolCall.id,
+        name: tool.name,
+        ok: false,
+        summary: isInputError ? error.message : 'Lỗi',
+      });
+      return `Error: ${message}`;
+    }
+  }
+}
+
+/**
+ * Bỏ các keyword JSON Schema mà Gemini (và vài provider khác) không nhận,
+ * hiện chỉ có `additionalProperties`. Validate input thật vẫn nằm ở tool.
+ */
+export function toProviderSchema(schema: unknown): unknown {
+  if (Array.isArray(schema)) {
+    return schema.map(toProviderSchema);
+  }
+  if (schema && typeof schema === 'object') {
+    return Object.fromEntries(
+      Object.entries(schema as Record<string, unknown>)
+        .filter(([key]) => key !== 'additionalProperties' && key !== '$schema')
+        .map(([key, value]) => [key, toProviderSchema(value)]),
+    );
+  }
+  return schema;
+}
+
+async function* readSse(
+  response: Response,
+  signal?: AbortSignal,
+): AsyncGenerator<StreamChunk> {
+  const reader = response.body!.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  try {
+    while (true) {
+      if (signal?.aborted) return;
+      const { done, value } = await reader.read();
+      buffer += decoder.decode(value, { stream: !done });
+
+      const lines = buffer.split(/\r?\n/);
+      buffer = done ? '' : (lines.pop() ?? '');
+      for (const line of lines) {
+        if (!line.startsWith('data:')) continue;
+        const data = line.slice(5).trim();
+        if (!data || data === '[DONE]') continue;
+        try {
+          yield JSON.parse(data) as StreamChunk;
+        } catch {
+          // Bỏ qua dòng hỏng thay vì làm đứt cả lượt chat.
+        }
+      }
+      if (done) return;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+/** Gemini trả `[{ error: {...} }]`, OpenAI trả `{ error: {...} }`. */
+function extractErrorMessage(text: string): string {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    const body = (Array.isArray(parsed) ? parsed[0] : parsed) as {
+      error?: { message?: string } | string;
+    };
+    const error = body?.error;
+    const message = typeof error === 'string' ? error : error?.message;
+    if (message) return message.slice(0, 500);
+  } catch {
+    // không phải JSON
+  }
+  return text.slice(0, 500) || 'Unknown error';
+}
+
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const aborted = () => reject(new Error('Request aborted'));
+    if (signal?.aborted) return aborted();
+    const timer = setTimeout(resolve, ms);
+    signal?.addEventListener(
+      'abort',
+      () => {
+        clearTimeout(timer);
+        aborted();
+      },
+      { once: true },
+    );
+  });
+}
