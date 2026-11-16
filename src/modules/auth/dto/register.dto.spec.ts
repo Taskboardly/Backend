@@ -51,6 +51,24 @@ describe('RegisterDto', () => {
     expect(instance.email).toBe('user@example.com');
   });
 
+  it('should accept a password of exactly 72 characters', async () => {
+    const { errors } = await validateDto({
+      email: 'user@example.com',
+      password: 'a1' + 'b'.repeat(70),
+    });
+
+    expect(errors).toHaveLength(0);
+  });
+
+  it('should fail validation when password is longer than 72 characters', async () => {
+    const { errors } = await validateDto({
+      email: 'user@example.com',
+      password: 'a1' + 'b'.repeat(255),
+    });
+
+    expect(errors.some((e) => e.property === 'password')).toBe(true);
+  });
+
   it('should fail validation when password is shorter than 8 characters', async () => {
     const { errors } = await validateDto({
       email: 'user@example.com',
