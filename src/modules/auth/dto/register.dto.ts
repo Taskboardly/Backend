@@ -1,3 +1,4 @@
+import { PASSWORD_MAX_LENGTH } from '@common/constants/app.constant';
 import { Transform } from 'class-transformer';
 import {
   IsEmail,
@@ -27,9 +28,14 @@ export class RegisterDto {
   @IsOptional()
   displayName?: string;
 
-  @ApiProperty({ minLength: 8, example: 'password123' })
+  @ApiProperty({
+    minLength: 8,
+    maxLength: PASSWORD_MAX_LENGTH,
+    example: 'password123',
+  })
   @IsString()
   @MinLength(8)
+  @MaxLength(PASSWORD_MAX_LENGTH)
   password: string;
 
   @ApiPropertyOptional({ maxLength: 32, example: '0900000000' })

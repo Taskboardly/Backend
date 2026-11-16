@@ -1,3 +1,4 @@
+import { PASSWORD_MAX_LENGTH } from '@common/constants/app.constant';
 import { Transform } from 'class-transformer';
 import {
   IsEmail,
@@ -26,6 +27,7 @@ export class CreateUserDto {
 
   @IsString()
   @MinLength(8)
+  @MaxLength(PASSWORD_MAX_LENGTH)
   password: string;
 
   @IsOptional()

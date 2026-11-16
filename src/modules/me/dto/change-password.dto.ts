@@ -1,4 +1,5 @@
-import { IsOptional, IsString, MinLength } from 'class-validator';
+import { PASSWORD_MAX_LENGTH } from '@common/constants/app.constant';
+import { IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class ChangePasswordDto {
@@ -12,8 +13,13 @@ export class ChangePasswordDto {
   @IsString()
   currentPassword?: string;
 
-  @ApiProperty({ minLength: 8, example: 'newPassword123' })
+  @ApiProperty({
+    minLength: 8,
+    maxLength: PASSWORD_MAX_LENGTH,
+    example: 'newPassword123',
+  })
   @IsString()
   @MinLength(8)
+  @MaxLength(PASSWORD_MAX_LENGTH)
   newPassword: string;
 }
