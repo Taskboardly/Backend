@@ -309,8 +309,13 @@ export class AiChatService {
       return null;
     }
     const lines = actions.map((action) => {
-      const target =
-        action.cardCode ?? (action.cardId ? `card ${action.cardId}` : '');
+      // Ghi cả mã lẫn id: chỉ có mã thì model dễ đoán id từ số trong mã.
+      const target = [
+        action.cardCode,
+        action.cardId ? `cardId ${action.cardId}` : undefined,
+      ]
+        .filter(Boolean)
+        .join(', ');
       switch (action.result) {
         case 'applied':
           return `- Proposal ${action.proposalId} (${action.type}) was APPLIED by the user${target ? ` → ${target}` : ''}.`;
