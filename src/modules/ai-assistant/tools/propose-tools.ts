@@ -94,14 +94,54 @@ const pendingResult = (proposal: AiProposal, summary: string) => ({
   events: [{ type: 'proposal' as const, proposal }],
 });
 
-const loadCard = async (ctx: AiToolContext, cardId: number) => {
+const CARD_REF_HINT =
+  'Prefer "cardCode" (e.g. "BL-12", exactly as shown to the user). ' +
+  'A card code is NOT an id: never derive cardId from the number in a code.';
+
+const cardRefSchema = {
+  cardCode: {
+    type: 'string',
+    description: 'Mã card, vd "BL-12" (ưu tiên dùng).',
+  },
+  cardId: {
+    type: 'integer',
+    description:
+      'Id nội bộ lấy từ kết quả search_cards/get_card. KHÔNG phải số trong mã card.',
+  },
+};
+
+/**
+ * Tìm card theo cardCode (ưu tiên) hoặc cardId. Mã card (TBL-50) và id nội bộ
+ * (83) khác nhau, model hay lấy nhầm số trong mã làm id → nếu truyền cả hai mà
+ * lệch nhau thì báo lỗi để model tự sửa thay vì đề xuất sửa nhầm card khác.
+ */
+const loadCard = async (ctx: AiToolContext, input: Record<string, unknown>) => {
+  const cardId = optionalInt(input.cardId, 'cardId');
+  const cardCode = optionalString(input.cardCode, 'cardCode', 40)?.trim();
+  if (cardId === undefined && !cardCode) {
+    throw new ToolInputError(
+      `Provide "cardCode" or "cardId". ${CARD_REF_HINT}`,
+    );
+  }
+
   const card = await ctx.prisma.card.findFirst({
-    where: { id: cardId, boardId: ctx.boardId, deletedAt: null },
+    where: {
+      boardId: ctx.boardId,
+      deletedAt: null,
+      ...(cardCode
+        ? { cardCode: { equals: cardCode, mode: 'insensitive' as const } }
+        : { id: cardId }),
+    },
     select: aiCardSelect,
   });
   if (!card) {
     throw new ToolInputError(
-      `Card ${cardId} not found in this board. Use search_cards to find the right cardId.`,
+      `Card ${cardCode ?? cardId} not found in this board. Use search_cards to find the right card.`,
+    );
+  }
+  if (cardCode && cardId !== undefined && card.id !== cardId) {
+    throw new ToolInputError(
+      `cardId ${cardId} does not match ${card.cardCode} (its cardId is ${card.id}). ${CARD_REF_HINT}`,
     );
   }
   return card;
@@ -239,11 +279,12 @@ export const createProposeUpdateCardTool = (ctx: AiToolContext): LlmTool => ({
   description:
     'Đề xuất cập nhật một card có sẵn (đổi cột/trạng thái, assignee, hạn, ưu tiên, tiêu đề, mô tả, giờ…). ' +
     'KHÔNG sửa ngay: người dùng xem diff trước→sau rồi bấm "Áp dụng". ' +
-    'Chỉ truyền các field cần đổi trong "changes". Dùng search_cards/get_card để lấy đúng cardId trước.',
+    'Chỉ truyền các field cần đổi trong "changes". Xác định card bằng cardCode (vd "BL-12"); ' +
+    'nếu không chắc mã, dùng search_cards/get_card trước.',
   inputSchema: {
     type: 'object',
     properties: {
-      cardId: { type: 'integer' },
+      ...cardRefSchema,
       changes: {
         type: 'object',
         properties: cardFieldSchema,
@@ -254,15 +295,14 @@ export const createProposeUpdateCardTool = (ctx: AiToolContext): LlmTool => ({
         description: 'Lý do ngắn (tuỳ chọn), hiện cho người dùng.',
       },
     },
-    required: ['cardId', 'changes'],
+    required: ['changes'],
     additionalProperties: false,
   },
   async run(rawInput) {
     const input = asRecord(rawInput);
-    const cardId = requiredInt(input.cardId, 'cardId');
     const changes = asRecord(input.changes);
     const reason = optionalString(input.reason, 'reason', 300);
-    const card = await loadCard(ctx, cardId);
+    const card = await loadCard(ctx, input);
     const summary = ctx.boardContext.toCardSummary(card, ctx.board, ctx.today);
 
     const payload: Record<string, unknown> = {};
@@ -386,21 +426,20 @@ export const createProposeDeleteCardTool = (ctx: AiToolContext): LlmTool => ({
   label: 'Đang soạn đề xuất xoá…',
   description:
     'Đề xuất xoá một card. KHÔNG xoá ngay: người dùng phải bấm xác nhận. ' +
-    'Chỉ gọi khi người dùng yêu cầu xoá rõ ràng. Dùng search_cards để lấy đúng cardId trước.',
+    'Chỉ gọi khi người dùng yêu cầu xoá rõ ràng. Xác định card bằng cardCode (vd "BL-12"); ' +
+    'nếu không chắc mã, dùng search_cards trước.',
   inputSchema: {
     type: 'object',
     properties: {
-      cardId: { type: 'integer' },
+      ...cardRefSchema,
       reason: { type: 'string', description: 'Lý do ngắn (tuỳ chọn).' },
     },
-    required: ['cardId'],
     additionalProperties: false,
   },
   async run(rawInput) {
     const input = asRecord(rawInput);
-    const cardId = requiredInt(input.cardId, 'cardId');
     const reason = optionalString(input.reason, 'reason', 300);
-    const card = await loadCard(ctx, cardId);
+    const card = await loadCard(ctx, input);
     const summary = ctx.boardContext.toCardSummary(card, ctx.board, ctx.today);
 
     const proposal: AiProposal = {

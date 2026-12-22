@@ -221,6 +221,58 @@ describe('propose_update_card', () => {
   });
 });
 
+describe('card lookup by cardCode', () => {
+  it('finds the card by its code, not by the number inside the code', async () => {
+    const ctx = buildContext();
+    const tool = createProposeUpdateCardTool(ctx);
+    const result = await tool.run({
+      cardCode: 'bl-12',
+      changes: { columnId: 12 },
+    });
+
+    expect(ctx.prisma.card.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          boardId: 1,
+          deletedAt: null,
+          cardCode: { equals: 'bl-12', mode: 'insensitive' },
+        },
+      }),
+    );
+    const event = result.events?.[0];
+    if (event?.type !== 'proposal') throw new Error('expected proposal');
+    expect(event.proposal.payload).toEqual({
+      cardId: 12,
+      changes: { columnId: 12 },
+    });
+  });
+
+  it('rejects a cardId that does not match the given cardCode', async () => {
+    // Model đọc "BL-50" rồi đoán cardId 50 — nhưng id thật của BL-50 là 12.
+    const tool = createProposeUpdateCardTool(buildContext());
+    await expect(
+      tool.run({ cardCode: 'BL-12', cardId: 50, changes: { columnId: 12 } }),
+    ).rejects.toThrow(/cardId 50 does not match BL-12 \(its cardId is 12\)/);
+  });
+
+  it('requires cardCode or cardId', async () => {
+    const update = createProposeUpdateCardTool(buildContext());
+    await expect(update.run({ changes: { columnId: 12 } })).rejects.toThrow(
+      /Provide "cardCode" or "cardId"/,
+    );
+    const remove = createProposeDeleteCardTool(buildContext());
+    await expect(remove.run({})).rejects.toBeInstanceOf(ToolInputError);
+  });
+
+  it('lets delete proposals use the card code too', async () => {
+    const tool = createProposeDeleteCardTool(buildContext());
+    const result = await tool.run({ cardCode: 'BL-12' });
+    const event = result.events?.[0];
+    if (event?.type !== 'proposal') throw new Error('expected proposal');
+    expect(event.proposal.payload).toEqual({ cardId: 12 });
+  });
+});
+
 describe('propose_delete_card', () => {
   it('returns a delete proposal with the card summary', async () => {
     const tool = createProposeDeleteCardTool(buildContext());
