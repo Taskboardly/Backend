@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -259,6 +259,40 @@ export class StorageService {
     }
 
     return { type: 'local', root, path: relative(root, absolutePath) };
+  }
+
+  /**
+   * Đọc nội dung file theo key (cho AI đọc file đính kèm). Có trần dung lượng
+   * để không nạp file lớn vào bộ nhớ.
+   */
+  async read(key: string, maxBytes: number): Promise<Buffer> {
+    if (this.driver === 's3') {
+      const response = await this.getS3Client().send(
+        new GetObjectCommand({ Bucket: this.s3Options.bucket, Key: key }),
+      );
+      if ((response.ContentLength ?? 0) > maxBytes) {
+        throw new Error(`File is larger than ${maxBytes} bytes`);
+      }
+      const bytes = await response.Body?.transformToByteArray();
+      if (!bytes) {
+        throw new NotFoundException('File not found');
+      }
+      return Buffer.from(bytes);
+    }
+
+    const root = resolve(this.uploadDir);
+    const absolutePath = resolve(root, key);
+    if (!absolutePath.startsWith(`${root}${sep}`)) {
+      throw new NotFoundException('File not found');
+    }
+    const info = await stat(absolutePath).catch(() => null);
+    if (!info?.isFile()) {
+      throw new NotFoundException('File not found');
+    }
+    if (info.size > maxBytes) {
+      throw new Error(`File is larger than ${maxBytes} bytes`);
+    }
+    return readFile(absolutePath);
   }
 
   private getS3Client(): S3Client {

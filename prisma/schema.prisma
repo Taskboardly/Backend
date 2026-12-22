@@ -279,6 +279,7 @@ model Card {
   comments      Comment[]
   attachments   Attachment[]
   notifications Notification[]
+  embedding     CardEmbedding?
 
   @@unique([boardId, cardNumber], map: "uq_cards_board_card_number")
   @@index([boardId, deletedAt], map: "idx_cards_board_deleted_at")
@@ -338,6 +339,23 @@ model Attachment {
 }
 
 /// Hội thoại với AI Assistant — riêng tư theo (board, user).
+/// Embedding của card (tiêu đề + mô tả) cho tìm kiếm ngữ nghĩa và phát hiện
+/// card trùng. Tính lười lúc cần (content_hash đổi thì tính lại); so cosine
+/// trong app vì mỗi lần chỉ xét card của một board.
+model CardEmbedding {
+  cardId      Int      @id @map("card_id")
+  boardId     Int      @map("board_id")
+  model       String   @db.VarChar(100)
+  contentHash String   @map("content_hash") @db.Char(64)
+  vector      Float[]
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  card Card @relation(fields: [cardId], references: [id], onDelete: Cascade)
+
+  @@index([boardId, model], map: "idx_card_embeddings_board_model")
+  @@map("card_embeddings")
+}
+
 model AiConversation {
   id        Int       @id @default(autoincrement())
   boardId   Int       @map("board_id")

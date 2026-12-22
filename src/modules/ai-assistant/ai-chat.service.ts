@@ -1,6 +1,6 @@
 import { HttpException, Injectable, Logger } from '@nestjs/common';
 import { AiMessageRole, BoardMemberRole } from '@prisma/client';
-import { Request, Response } from 'express';
+import { Response } from 'express';
 import Anthropic from '@anthropic-ai/sdk';
 import { PrismaService } from '@database/prisma/prisma.service';
 import { JwtPayload } from '@/types/jwt-payload.type';
@@ -17,6 +17,8 @@ import {
 } from './ai-conversations.service';
 import { AiBoardContextService } from './board-context.service';
 import { AiQuotaService } from './ai-quota.service';
+import { CardSimilarityService } from './similarity/card-similarity.service';
+import { StorageService } from '@shared/storage/storage.service';
 import { BlockRecorder } from './block-recorder';
 import { AiAppliedActionDto, AiChatRequestDto } from './dto/ai-chat.dto';
 import {
@@ -90,6 +92,8 @@ export class AiChatService {
     private readonly conversations: AiConversationsService,
     private readonly llm: LlmProvider,
     private readonly quota: AiQuotaService,
+    private readonly similarity: CardSimilarityService,
+    private readonly storage: StorageService,
   ) {}
 
   /**
@@ -141,6 +145,8 @@ export class AiChatService {
       today,
       prisma: this.prisma,
       boardContext: this.boardContextService,
+      similarity: this.similarity,
+      storage: this.storage,
     };
 
     const content = dto.content.trim();
@@ -169,14 +175,15 @@ export class AiChatService {
   }
 
   /** Stream trả lời qua SSE và lưu lượt chat. Không ném lỗi ra ngoài. */
-  async stream(
-    session: AiChatSession,
-    req: Request,
-    res: Response,
-  ): Promise<void> {
+  async stream(session: AiChatSession, res: Response): Promise<void> {
     const sse = new SseWriter(res);
     const abort = new AbortController();
-    req.on('close', () => abort.abort());
+    // Chỉ huỷ khi client đóng kết nối trước khi stream xong. Không nghe
+    // req 'close': từ Node 16 sự kiện đó báo "đã đọc xong body request",
+    // không phải "client đã rời đi".
+    res.on('close', () => {
+      if (!res.writableFinished) abort.abort();
+    });
     const startedAt = Date.now();
     const recorder = new BlockRecorder();
     let conversation = session.conversation;
@@ -316,6 +323,19 @@ export class AiChatService {
       ]
         .filter(Boolean)
         .join(', ');
+      const bulk =
+        action.type === 'create_cards' || action.type === 'update_cards';
+      if (bulk && action.result === 'applied') {
+        const extra = [
+          action.skippedCount
+            ? `${action.skippedCount} unchecked by the user`
+            : '',
+          action.failedCount ? `${action.failedCount} failed` : '',
+        ]
+          .filter(Boolean)
+          .join(', ');
+        return `- Proposal ${action.proposalId} (${action.type}) was APPLIED: ${action.cardCodes?.join(', ') || 'no card'}${extra ? ` (${extra})` : ''}.${action.error ? ` Errors: ${action.error}` : ''}`;
+      }
       switch (action.result) {
         case 'applied':
           return `- Proposal ${action.proposalId} (${action.type}) was APPLIED by the user${target ? ` → ${target}` : ''}.`;

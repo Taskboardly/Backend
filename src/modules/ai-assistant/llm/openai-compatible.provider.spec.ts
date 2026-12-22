@@ -126,6 +126,63 @@ describe('OpenAiCompatibleProvider', () => {
     expect(body.tools).toBeUndefined();
   });
 
+  it('asks the model to continue when the stream stops without finish_reason', async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        sse([
+          { choices: [{ delta: { content: 'Card **TBL-' } }] },
+          { choices: [], usage: { prompt_tokens: 10, completion_tokens: 4 } },
+        ]),
+      )
+      .mockResolvedValueOnce(
+        sse([
+          {
+            choices: [
+              { delta: { content: '1** đã xong.' }, finish_reason: 'stop' },
+            ],
+          },
+          { choices: [], usage: { prompt_tokens: 20, completion_tokens: 5 } },
+        ]),
+      );
+    const events: AiStreamEvent[] = [];
+
+    const usage = await new OpenAiCompatibleProvider(makeConfig()).chat({
+      system: 'sys',
+      messages: [{ role: 'user', content: 'TBL-1 xong chưa?' }],
+      tools: [],
+      emit: (event) => events.push(event),
+    });
+
+    expect(events).toEqual([
+      { type: 'token', text: 'Card **TBL-' },
+      { type: 'token', text: '1** đã xong.' },
+    ]);
+    expect(usage).toMatchObject({ outputTokens: 9, iterations: 2 });
+    const body = JSON.parse(
+      (fetchMock.mock.calls[1] as [string, RequestInit])[1].body as string,
+    );
+    expect(body.messages.slice(-2)).toEqual([
+      { role: 'assistant', content: 'Card **TBL-' },
+      { role: 'user', content: expect.stringContaining('Continue') },
+    ]);
+  });
+
+  it('gives up continuing after two attempts', async () => {
+    for (let i = 0; i < 3; i++) {
+      fetchMock.mockResolvedValueOnce(
+        sse([{ choices: [{ delta: { content: `p${i} ` } }] }]),
+      );
+    }
+    const usage = await new OpenAiCompatibleProvider(makeConfig()).chat({
+      system: 'sys',
+      messages: [{ role: 'user', content: 'hi' }],
+      tools: [],
+      emit: () => undefined,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(usage.iterations).toBe(3);
+  });
+
   it('runs tool calls and sends results (with Gemini extra_content) back', async () => {
     const extra = { google: { thought_signature: 'sig' } };
     fetchMock

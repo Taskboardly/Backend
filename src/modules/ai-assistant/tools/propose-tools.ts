@@ -1,7 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { LlmTool, LlmToolResult } from '../llm/llm-provider.interface';
-import { AiProposal, AiProposalField } from '../ai-stream-event';
-import { aiCardSelect, toIsoDate } from '../board-context.service';
+import {
+  AiProposal,
+  AiProposalField,
+  AiProposalItem,
+} from '../ai-stream-event';
+import {
+  AiCardRecord,
+  aiCardSelect,
+  toIsoDate,
+} from '../board-context.service';
 import {
   AiToolContext,
   ToolInputError,
@@ -166,10 +174,14 @@ export const createProposeCreateCardTool = (ctx: AiToolContext): LlmTool => ({
     Promise.resolve().then(() => buildCreateProposal(ctx, rawInput)),
 });
 
-const buildCreateProposal = (
-  ctx: AiToolContext,
-  rawInput: unknown,
-): LlmToolResult => {
+type CreateItem = {
+  title: string;
+  payload: Record<string, unknown>;
+  fields: AiProposalField[];
+};
+
+/** Validate + resolve một card cần tạo (dùng chung cho tạo lẻ và tạo hàng loạt). */
+const buildCreateItem = (ctx: AiToolContext, rawInput: unknown): CreateItem => {
   const input = asRecord(rawInput);
   const title = validateTitle(optionalString(input.title, 'title', 500), true)!;
   const description = optionalString(input.description, 'description');
@@ -263,6 +275,14 @@ const buildCreateProposal = (
     });
   }
 
+  return { title, payload, fields };
+};
+
+const buildCreateProposal = (
+  ctx: AiToolContext,
+  rawInput: unknown,
+): LlmToolResult => {
+  const { title, payload, fields } = buildCreateItem(ctx, rawInput);
   const proposal: AiProposal = {
     id: newProposalId(),
     type: 'create_card',
@@ -271,6 +291,118 @@ const buildCreateProposal = (
   };
 
   return pendingResult(proposal, `Đề xuất tạo "${title}"`);
+};
+
+type UpdateItem = {
+  payload: Record<string, unknown>;
+  fields: AiProposalField[];
+};
+
+/**
+ * So `changes` với card hiện tại, chỉ giữ field thực sự đổi. Không còn gì đổi
+ * thì báo lỗi để model hỏi lại người dùng.
+ */
+const buildUpdateItem = (
+  ctx: AiToolContext,
+  card: AiCardRecord,
+  changes: Record<string, unknown>,
+): UpdateItem => {
+  const payload: Record<string, unknown> = {};
+  const fields: AiProposalField[] = [];
+  const push = (
+    key: string,
+    before: string | null,
+    after: string | null,
+    value: unknown,
+  ) => {
+    if (before === after) {
+      return;
+    }
+    payload[key] = value;
+    fields.push({ key, label: key, before, after });
+  };
+
+  const title = validateTitle(
+    optionalString(changes.title, 'title', 500),
+    false,
+  );
+  if (title !== undefined) {
+    push('title', card.title, title, title);
+  }
+  const description = optionalString(changes.description, 'description');
+  if (description !== undefined) {
+    push('description', card.description ?? null, description, description);
+  }
+  const columnId = optionalInt(changes.columnId, 'columnId');
+  if (columnId !== undefined) {
+    const column = resolveColumn(ctx, columnId);
+    push('columnId', card.column.title, column.title, column.id);
+  }
+  const priority = optionalPriority(changes.priority, 'priority');
+  if (priority !== undefined) {
+    push(
+      'priority',
+      priorityLabel(card.priority),
+      priorityLabel(priority),
+      priority,
+    );
+  }
+  const assigneeUserId = optionalInt(changes.assigneeUserId, 'assigneeUserId');
+  if (assigneeUserId !== undefined) {
+    const member = resolveMember(ctx, assigneeUserId);
+    push(
+      'assigneeUserId',
+      card.assignee?.displayName ?? null,
+      member.displayName,
+      member.userId,
+    );
+  }
+  const issueTypeId = optionalInt(changes.issueTypeId, 'issueTypeId');
+  if (issueTypeId !== undefined) {
+    const issueType = resolveIssueType(ctx, issueTypeId);
+    push(
+      'issueTypeId',
+      card.issueType?.name ?? null,
+      issueType.name,
+      issueType.id,
+    );
+  }
+  const versionId = optionalInt(changes.versionId, 'versionId');
+  if (versionId !== undefined) {
+    const version = resolveVersion(ctx, versionId);
+    push('versionId', card.version?.name ?? null, version.name, version.id);
+  }
+  const startDate = optionalDate(changes.startDate, 'startDate');
+  if (startDate !== undefined) {
+    push('startDate', toIsoDate(card.startDate), startDate, startDate);
+  }
+  const dueDate = optionalDate(changes.dueDate, 'dueDate');
+  if (dueDate !== undefined) {
+    push('dueDate', toIsoDate(card.dueDate), dueDate, dueDate);
+  }
+  ensureDateRange(
+    startDate ?? toIsoDate(card.startDate),
+    dueDate ?? toIsoDate(card.dueDate),
+  );
+  const estimatedHours = optionalHours(
+    changes.estimatedHours,
+    'estimatedHours',
+  );
+  if (estimatedHours !== undefined) {
+    push('estimatedHours', card.estimatedHours, estimatedHours, estimatedHours);
+  }
+  const actualHours = optionalHours(changes.actualHours, 'actualHours');
+  if (actualHours !== undefined) {
+    push('actualHours', card.actualHours, actualHours, actualHours);
+  }
+
+  if (fields.length === 0) {
+    throw new ToolInputError(
+      'No effective change: every value in "changes" equals the current value. Ask the user what to change.',
+    );
+  }
+
+  return { payload, fields };
 };
 
 export const createProposeUpdateCardTool = (ctx: AiToolContext): LlmTool => ({
@@ -305,108 +437,7 @@ export const createProposeUpdateCardTool = (ctx: AiToolContext): LlmTool => ({
     const card = await loadCard(ctx, input);
     const summary = ctx.boardContext.toCardSummary(card, ctx.board, ctx.today);
 
-    const payload: Record<string, unknown> = {};
-    const fields: AiProposalField[] = [];
-    const push = (
-      key: string,
-      before: string | null,
-      after: string | null,
-      value: unknown,
-    ) => {
-      if (before === after) {
-        return;
-      }
-      payload[key] = value;
-      fields.push({ key, label: key, before, after });
-    };
-
-    const title = validateTitle(
-      optionalString(changes.title, 'title', 500),
-      false,
-    );
-    if (title !== undefined) {
-      push('title', card.title, title, title);
-    }
-    const description = optionalString(changes.description, 'description');
-    if (description !== undefined) {
-      push('description', card.description ?? null, description, description);
-    }
-    const columnId = optionalInt(changes.columnId, 'columnId');
-    if (columnId !== undefined) {
-      const column = resolveColumn(ctx, columnId);
-      push('columnId', card.column.title, column.title, column.id);
-    }
-    const priority = optionalPriority(changes.priority, 'priority');
-    if (priority !== undefined) {
-      push(
-        'priority',
-        priorityLabel(card.priority),
-        priorityLabel(priority),
-        priority,
-      );
-    }
-    const assigneeUserId = optionalInt(
-      changes.assigneeUserId,
-      'assigneeUserId',
-    );
-    if (assigneeUserId !== undefined) {
-      const member = resolveMember(ctx, assigneeUserId);
-      push(
-        'assigneeUserId',
-        card.assignee?.displayName ?? null,
-        member.displayName,
-        member.userId,
-      );
-    }
-    const issueTypeId = optionalInt(changes.issueTypeId, 'issueTypeId');
-    if (issueTypeId !== undefined) {
-      const issueType = resolveIssueType(ctx, issueTypeId);
-      push(
-        'issueTypeId',
-        card.issueType?.name ?? null,
-        issueType.name,
-        issueType.id,
-      );
-    }
-    const versionId = optionalInt(changes.versionId, 'versionId');
-    if (versionId !== undefined) {
-      const version = resolveVersion(ctx, versionId);
-      push('versionId', card.version?.name ?? null, version.name, version.id);
-    }
-    const startDate = optionalDate(changes.startDate, 'startDate');
-    if (startDate !== undefined) {
-      push('startDate', toIsoDate(card.startDate), startDate, startDate);
-    }
-    const dueDate = optionalDate(changes.dueDate, 'dueDate');
-    if (dueDate !== undefined) {
-      push('dueDate', toIsoDate(card.dueDate), dueDate, dueDate);
-    }
-    ensureDateRange(
-      startDate ?? toIsoDate(card.startDate),
-      dueDate ?? toIsoDate(card.dueDate),
-    );
-    const estimatedHours = optionalHours(
-      changes.estimatedHours,
-      'estimatedHours',
-    );
-    if (estimatedHours !== undefined) {
-      push(
-        'estimatedHours',
-        card.estimatedHours,
-        estimatedHours,
-        estimatedHours,
-      );
-    }
-    const actualHours = optionalHours(changes.actualHours, 'actualHours');
-    if (actualHours !== undefined) {
-      push('actualHours', card.actualHours, actualHours, actualHours);
-    }
-
-    if (fields.length === 0) {
-      throw new ToolInputError(
-        'No effective change: every value in "changes" equals the current value. Ask the user what to change.',
-      );
-    }
+    const { payload, fields } = buildUpdateItem(ctx, card, changes);
 
     const proposal: AiProposal = {
       id: newProposalId(),
@@ -456,5 +487,183 @@ export const createProposeDeleteCardTool = (ctx: AiToolContext): LlmTool => ({
     };
 
     return pendingResult(proposal, `Đề xuất xoá ${card.cardCode}`);
+  },
+});
+
+/* ─── Đề xuất hàng loạt: một thẻ xác nhận, người dùng bỏ chọn từng dòng ─── */
+
+export const MAX_BULK_CREATE = 20;
+export const MAX_BULK_UPDATE = 30;
+
+/** Gắn số thứ tự dòng vào lỗi validate để model biết sửa dòng nào. */
+const atIndex = <T>(index: number, build: () => T): T => {
+  try {
+    return build();
+  } catch (error) {
+    if (error instanceof ToolInputError) {
+      throw new ToolInputError(`Item #${index + 1}: ${error.message}`);
+    }
+    throw error;
+  }
+};
+
+const readArray = (value: unknown, field: string, max: number): unknown[] => {
+  if (!Array.isArray(value) || value.length === 0) {
+    throw new ToolInputError(`"${field}" must be a non-empty array.`);
+  }
+  if (value.length > max) {
+    throw new ToolInputError(
+      `"${field}" has ${value.length} items; at most ${max} per proposal. Split it into several proposals.`,
+    );
+  }
+  return value;
+};
+
+export const createProposeCreateCardsTool = (ctx: AiToolContext): LlmTool => ({
+  name: 'propose_create_cards',
+  label: 'Đang soạn đề xuất tạo nhiều card…',
+  description:
+    `Đề xuất tạo NHIỀU card (2–${MAX_BULK_CREATE}) trong một lần xác nhận. Dùng khi người dùng muốn chia nhỏ ` +
+    'một card/tính năng lớn thành các task con, hoặc dán yêu cầu/đặc tả và muốn dựng backlog. ' +
+    'Mỗi card cần title (3–50 ký tự) và columnId; nên kèm description ngắn (mục tiêu + tiêu chí hoàn thành), ' +
+    'estimatedHours và priority hợp lý. Khi chia nhỏ từ một card gốc, ghi "Thuộc <mã card gốc>" ở đầu description. ' +
+    'Người dùng sẽ thấy danh sách có ô chọn và có thể bỏ bớt trước khi tạo.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      cards: {
+        type: 'array',
+        minItems: 1,
+        maxItems: MAX_BULK_CREATE,
+        items: {
+          type: 'object',
+          properties: cardFieldSchema,
+          required: ['title', 'columnId'],
+          additionalProperties: false,
+        },
+      },
+      reason: {
+        type: 'string',
+        description:
+          'Một câu giải thích cách chia (tuỳ chọn), hiện cho người dùng.',
+      },
+    },
+    required: ['cards'],
+    additionalProperties: false,
+  },
+  run: (rawInput) =>
+    Promise.resolve().then(() => {
+      const input = asRecord(rawInput);
+      const reason = optionalString(input.reason, 'reason', 300);
+      const rawCards = readArray(input.cards, 'cards', MAX_BULK_CREATE);
+
+      const items: AiProposalItem[] = rawCards.map((raw, index) => {
+        const { payload, fields } = atIndex(index, () =>
+          buildCreateItem(ctx, raw),
+        );
+        return { key: `i${index}`, type: 'create_card', payload, fields };
+      });
+
+      const titles = new Set<string>();
+      items.forEach((item, index) => {
+        const title = String(item.payload.title).toLowerCase();
+        if (titles.has(title)) {
+          throw new ToolInputError(
+            `Item #${index + 1}: duplicate title "${String(item.payload.title)}". Every card needs a distinct title.`,
+          );
+        }
+        titles.add(title);
+      });
+
+      const proposal: AiProposal = {
+        id: newProposalId(),
+        type: 'create_cards',
+        payload: { count: items.length },
+        fields: [],
+        items,
+        reason,
+      };
+      return pendingResult(proposal, `Đề xuất tạo ${items.length} card`);
+    }),
+});
+
+export const createProposeUpdateCardsTool = (ctx: AiToolContext): LlmTool => ({
+  name: 'propose_update_cards',
+  label: 'Đang soạn đề xuất sửa nhiều card…',
+  description:
+    `Đề xuất sửa NHIỀU card (2–${MAX_BULK_UPDATE}) trong một lần xác nhận, vd "dời hạn mọi card quá hạn của Lan sang thứ 6", ` +
+    '"chuyển các card xong của version 1.2 sang Done", "giao lại việc của An cho Bình". ' +
+    'Tìm card bằng search_cards trước, rồi truyền danh sách {cardCode, changes}. Mỗi card có thể đổi khác nhau. ' +
+    'Người dùng thấy diff từng card, có ô chọn, và có thể bỏ bớt trước khi áp dụng.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      updates: {
+        type: 'array',
+        minItems: 1,
+        maxItems: MAX_BULK_UPDATE,
+        items: {
+          type: 'object',
+          properties: {
+            ...cardRefSchema,
+            changes: {
+              type: 'object',
+              properties: cardFieldSchema,
+              additionalProperties: false,
+            },
+          },
+          required: ['changes'],
+          additionalProperties: false,
+        },
+      },
+      reason: {
+        type: 'string',
+        description: 'Lý do ngắn (tuỳ chọn), hiện cho người dùng.',
+      },
+    },
+    required: ['updates'],
+    additionalProperties: false,
+  },
+  async run(rawInput) {
+    const input = asRecord(rawInput);
+    const reason = optionalString(input.reason, 'reason', 300);
+    const rawUpdates = readArray(input.updates, 'updates', MAX_BULK_UPDATE);
+
+    const items: AiProposalItem[] = [];
+    const seen = new Set<number>();
+    for (const [index, raw] of rawUpdates.entries()) {
+      const record = atIndex(index, () => asRecord(raw));
+      const card = await loadCard(ctx, record).catch((error: unknown) => {
+        throw error instanceof ToolInputError
+          ? new ToolInputError(`Item #${index + 1}: ${error.message}`)
+          : error;
+      });
+      if (seen.has(card.id)) {
+        throw new ToolInputError(
+          `Item #${index + 1}: ${card.cardCode} appears twice. Merge its changes into one item.`,
+        );
+      }
+      seen.add(card.id);
+      const { payload, fields } = atIndex(index, () =>
+        buildUpdateItem(ctx, card, asRecord(record.changes)),
+      );
+      items.push({
+        key: `i${index}`,
+        type: 'update_card',
+        payload: { cardId: card.id, changes: payload },
+        card: ctx.boardContext.toCardSummary(card, ctx.board, ctx.today),
+        fields,
+      });
+    }
+
+    const proposal: AiProposal = {
+      id: newProposalId(),
+      type: 'update_cards',
+      payload: { count: items.length },
+      fields: [],
+      items,
+      reason,
+    };
+    return pendingResult(proposal, `Đề xuất sửa ${items.length} card`);
   },
 });

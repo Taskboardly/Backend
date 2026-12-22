@@ -67,6 +67,7 @@
     "helmet": "^8.1.0",
     "joi": "^18.0.1",
     "jsondiffpatch": "^0.7.6",
+    "mammoth": "^1.13.1",
     "passport": "^0.7.0",
     "passport-jwt": "^4.0.1",
     "pg": "^8.21.0",
@@ -74,7 +75,8 @@
     "redis": "^5.12.1",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
-    "socket.io": "^4.8.4"
+    "socket.io": "^4.8.4",
+    "unpdf": "^3.1.0"
   },
   "devDependencies": {
     "@bull-board/api": "^9.10.4",

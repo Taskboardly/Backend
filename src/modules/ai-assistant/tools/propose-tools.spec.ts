@@ -5,11 +5,16 @@ import {
   AiBoardContextService,
 } from '../board-context.service';
 import {
+  MAX_BULK_CREATE,
   createProposeCreateCardTool,
+  createProposeCreateCardsTool,
   createProposeDeleteCardTool,
   createProposeUpdateCardTool,
+  createProposeUpdateCardsTool,
 } from './propose-tools';
 import { AiToolContext, ToolInputError } from './tool-context';
+import { CardSimilarityService } from '../similarity/card-similarity.service';
+import { StorageService } from '@shared/storage/storage.service';
 import { mockStorageService } from '../../../../test/factories/storage.factory';
 
 const board: AiBoardContext = {
@@ -101,6 +106,8 @@ const buildContext = (
     today: '2026-10-12',
     prisma,
     boardContext,
+    similarity: {} as CardSimilarityService,
+    storage: {} as StorageService,
     ...overrides,
   };
 };
@@ -284,5 +291,100 @@ describe('propose_delete_card', () => {
     expect(event.proposal.payload).toEqual({ cardId: 12 });
     expect(event.proposal.card?.isOverdue).toBe(true);
     expect(event.proposal.reason).toBe('duplicate');
+  });
+});
+
+describe('propose_create_cards (bulk)', () => {
+  it('builds one proposal with an item per card', async () => {
+    const tool = createProposeCreateCardsTool(buildContext());
+    const result = await tool.run({
+      cards: [
+        { title: 'Thiết kế màn hình', columnId: 10, estimatedHours: '2' },
+        { title: 'Viết API', columnId: 10, assigneeUserId: 101 },
+      ],
+      reason: 'Chia theo FE / BE',
+    });
+
+    const event = result.events?.[0];
+    if (event?.type !== 'proposal') throw new Error('expected proposal');
+    expect(event.proposal.type).toBe('create_cards');
+    expect(event.proposal.reason).toBe('Chia theo FE / BE');
+    expect(event.proposal.items).toHaveLength(2);
+    expect(event.proposal.items?.[1]).toEqual(
+      expect.objectContaining({
+        key: 'i1',
+        type: 'create_card',
+        payload: expect.objectContaining({
+          boardId: 1,
+          title: 'Viết API',
+          assigneeUserId: 101,
+        }),
+      }),
+    );
+  });
+
+  it('points at the failing row so the model can fix it', async () => {
+    const tool = createProposeCreateCardsTool(buildContext());
+    await expect(
+      tool.run({
+        cards: [
+          { title: 'Hợp lệ', columnId: 10 },
+          { title: 'x', columnId: 10 },
+        ],
+      }),
+    ).rejects.toThrow(/^Item #2: "title" must be 3–50 characters/);
+  });
+
+  it('rejects duplicate titles and too many cards', async () => {
+    const tool = createProposeCreateCardsTool(buildContext());
+    await expect(
+      tool.run({
+        cards: [
+          { title: 'Viết API', columnId: 10 },
+          { title: 'viết api', columnId: 10 },
+        ],
+      }),
+    ).rejects.toThrow(/Item #2: duplicate title/);
+
+    const many = Array.from({ length: MAX_BULK_CREATE + 1 }, (_, i) => ({
+      title: `Task số ${i + 1}`,
+      columnId: 10,
+    }));
+    await expect(tool.run({ cards: many })).rejects.toThrow(/at most 20/);
+  });
+});
+
+describe('propose_update_cards (bulk)', () => {
+  it('diffs every card and keeps the card summary per item', async () => {
+    const tool = createProposeUpdateCardsTool(buildContext());
+    const result = await tool.run({
+      updates: [{ cardCode: 'BL-12', changes: { dueDate: '2026-10-31' } }],
+    });
+
+    const event = result.events?.[0];
+    if (event?.type !== 'proposal') throw new Error('expected proposal');
+    expect(event.proposal.type).toBe('update_cards');
+    expect(event.proposal.items?.[0]).toEqual(
+      expect.objectContaining({
+        type: 'update_card',
+        payload: { cardId: 12, changes: { dueDate: '2026-10-31' } },
+        card: expect.objectContaining({ cardCode: 'BL-12' }),
+        fields: [
+          expect.objectContaining({ key: 'dueDate', after: '2026-10-31' }),
+        ],
+      }),
+    );
+  });
+
+  it('rejects the same card twice', async () => {
+    const tool = createProposeUpdateCardsTool(buildContext());
+    await expect(
+      tool.run({
+        updates: [
+          { cardCode: 'BL-12', changes: { priority: 1 } },
+          { cardCode: 'BL-12', changes: { dueDate: '2026-10-31' } },
+        ],
+      }),
+    ).rejects.toThrow(/Item #2: BL-12 appears twice/);
   });
 });

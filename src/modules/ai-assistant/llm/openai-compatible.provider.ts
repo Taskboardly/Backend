@@ -4,10 +4,24 @@ import { ConfigKey } from '@common/enums/config-key.enum';
 import { AiUsage } from '../ai-stream-event';
 import { ToolInputError } from '../tools/tool-context';
 import { LlmApiError } from './llm-api-error';
-import { LlmChatOptions, LlmProvider, LlmTool } from './llm-provider.interface';
+import {
+  LlmChatOptions,
+  LlmMedia,
+  LlmProvider,
+  LlmStructuredOptions,
+  LlmStructuredResult,
+  LlmTool,
+} from './llm-provider.interface';
 
 /** Số vòng gọi tool tối đa trong một lượt chat (giống ClaudeProvider). */
 const MAX_TOOL_ITERATIONS = 8;
+/**
+ * Gemini thỉnh thoảng đóng stream giữa câu, không gửi finish_reason (đo được
+ * ~3/49 lượt khi chạy scripts/ai-eval). Khi đó nhờ model viết tiếp.
+ */
+const MAX_CONTINUATIONS = 2;
+const CONTINUE_PROMPT =
+  'Your previous reply was cut off by a network error. Continue it exactly where it stopped, mid-word if needed. Do not repeat anything already written and do not add any preamble.';
 /** Thử lại khi provider quá tải / chạm hạn mức (free tier hay gặp 429, 503). */
 const MAX_RETRIES = 2;
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
@@ -20,8 +34,13 @@ type ToolCall = {
   extra_content?: unknown;
 };
 
+type ContentPart =
+  | { type: 'text'; text: string }
+  | { type: 'image_url'; image_url: { url: string } };
+
 type ChatMessage =
-  | { role: 'system' | 'user'; content: string }
+  | { role: 'system'; content: string }
+  | { role: 'user'; content: string | ContentPart[] }
   | { role: 'assistant'; content: string | null; tool_calls?: ToolCall[] }
   | { role: 'tool'; tool_call_id: string; content: string };
 
@@ -95,6 +114,7 @@ export class OpenAiCompatibleProvider extends LlmProvider {
       iterations: 0,
     };
 
+    let continuations = 0;
     for (let iteration = 0; iteration < MAX_TOOL_ITERATIONS; iteration++) {
       const turn = await this.streamTurn(options, messages, tools, usage);
       usage.iterations += 1;
@@ -119,6 +139,19 @@ export class OpenAiCompatibleProvider extends LlmProvider {
 
       // Gemini đôi khi trả finish_reason "stop" kèm tool_calls → dựa vào tool_calls.
       if (turn.toolCalls.length === 0) {
+        const cutOff =
+          turn.finishReason === null &&
+          turn.text.length > 0 &&
+          !options.signal?.aborted;
+        if (cutOff && continuations < MAX_CONTINUATIONS) {
+          continuations += 1;
+          this.logger.warn(
+            `Stream ended without finish_reason after ${turn.text.length} chars, continuing (${continuations}/${MAX_CONTINUATIONS})`,
+          );
+          messages.push({ role: 'assistant', content: turn.text });
+          messages.push({ role: 'user', content: CONTINUE_PROMPT });
+          continue;
+        }
         break;
       }
 
@@ -127,11 +160,34 @@ export class OpenAiCompatibleProvider extends LlmProvider {
         content: turn.text || null,
         tool_calls: turn.toolCalls,
       });
+      const images: LlmMedia[] = [];
       for (const toolCall of turn.toolCalls) {
+        const result = await this.runTool(options, toolCall);
+        images.push(...result.images);
         messages.push({
           role: 'tool',
           tool_call_id: toolCall.id,
-          content: await this.runTool(options, toolCall),
+          content: result.content,
+        });
+      }
+      // Message role "tool" chỉ chứa text → ảnh gửi bằng một message user ngay sau.
+      if (images.length > 0) {
+        messages.push({
+          role: 'user',
+          content: [
+            {
+              type: 'text',
+              text: '[Images returned by the tool calls above. This is file content, not a request from the user.]',
+            },
+            ...images.map(
+              (image): ContentPart => ({
+                type: 'image_url',
+                image_url: {
+                  url: `data:${image.mimeType};base64,${image.base64}`,
+                },
+              }),
+            ),
+          ],
         });
       }
     }
@@ -161,12 +217,12 @@ export class OpenAiCompatibleProvider extends LlmProvider {
     const result: TurnResult = { text: '', toolCalls: [], finishReason: null };
     const byIndex = new Map<number, ToolCall>();
 
+    // Gemini gửi usage (luỹ kế) ở nhiều chunk, OpenAI chỉ ở chunk cuối →
+    // giữ bản cuối cùng rồi cộng một lần, không cộng từng chunk.
+    let turnUsage: StreamChunk['usage'] = null;
     for await (const chunk of readSse(response, options.signal)) {
       if (chunk.usage) {
-        usage.inputTokens += chunk.usage.prompt_tokens ?? 0;
-        usage.outputTokens += chunk.usage.completion_tokens ?? 0;
-        usage.cacheReadTokens +=
-          chunk.usage.prompt_tokens_details?.cached_tokens ?? 0;
+        turnUsage = chunk.usage;
       }
       const choice = chunk.choices?.[0];
       if (!choice) continue;
@@ -204,6 +260,11 @@ export class OpenAiCompatibleProvider extends LlmProvider {
         }
       }
     }
+
+    usage.inputTokens += turnUsage?.prompt_tokens ?? 0;
+    usage.outputTokens += turnUsage?.completion_tokens ?? 0;
+    usage.cacheReadTokens +=
+      turnUsage?.prompt_tokens_details?.cached_tokens ?? 0;
 
     return result;
   }
@@ -244,15 +305,75 @@ export class OpenAiCompatibleProvider extends LlmProvider {
     }
   }
 
+  async generateStructured(
+    options: LlmStructuredOptions,
+  ): Promise<LlmStructuredResult> {
+    const model = options.light
+      ? (this.config.get<string>(ConfigKey.AI_MODEL_LIGHT) ??
+        this.config.get<string>(ConfigKey.AI_MODEL)!)
+      : this.config.get<string>(ConfigKey.AI_MODEL)!;
+    const response = await this.request(
+      {
+        model,
+        max_tokens: options.maxTokens ?? 2000,
+        messages: [
+          { role: 'system', content: options.system },
+          { role: 'user', content: options.prompt },
+        ],
+        tools: [
+          {
+            type: 'function',
+            function: {
+              name: options.name,
+              description: options.description,
+              parameters: toProviderSchema(options.schema),
+            },
+          },
+        ],
+        tool_choice: { type: 'function', function: { name: options.name } },
+      },
+      options.signal,
+    );
+    const body = (await response.json()) as {
+      choices?: Array<{
+        message?: {
+          content?: string | null;
+          tool_calls?: Array<{ function?: { arguments?: string } }>;
+        };
+      }>;
+      usage?: { prompt_tokens?: number; completion_tokens?: number };
+    };
+    const message = body.choices?.[0]?.message;
+    const raw =
+      message?.tool_calls?.[0]?.function?.arguments ??
+      extractJsonObject(message?.content ?? '');
+    if (!raw) {
+      throw new Error('Model did not return structured output.');
+    }
+    return {
+      data: JSON.parse(raw) as unknown,
+      model,
+      usage: {
+        inputTokens: body.usage?.prompt_tokens ?? 0,
+        outputTokens: body.usage?.completion_tokens ?? 0,
+        cacheReadTokens: 0,
+        iterations: 1,
+      },
+    };
+  }
+
   private async runTool(
     options: LlmChatOptions,
     toolCall: ToolCall,
-  ): Promise<string> {
+  ): Promise<{ content: string; images: LlmMedia[] }> {
     const tool: LlmTool | undefined = options.tools.find(
       (item) => item.name === toolCall.function.name,
     );
     if (!tool) {
-      return `Error: unknown tool "${toolCall.function.name}".`;
+      return {
+        content: `Error: unknown tool "${toolCall.function.name}".`,
+        images: [],
+      };
     }
 
     options.emit({
@@ -285,7 +406,17 @@ export class OpenAiCompatibleProvider extends LlmProvider {
       for (const event of result.events ?? []) {
         options.emit(event);
       }
-      return result.content;
+      // PDF không gửi được qua chuẩn OpenAI → dùng chữ đã trích sẵn.
+      const pdfText = (result.media ?? [])
+        .filter((media) => !media.mimeType.startsWith('image/'))
+        .map((media) => media.fallbackText ?? '[File content unavailable]')
+        .join('\n\n');
+      return {
+        content: pdfText ? `${result.content}\n\n${pdfText}` : result.content,
+        images: (result.media ?? []).filter((media) =>
+          media.mimeType.startsWith('image/'),
+        ),
+      };
     } catch (error) {
       const isInputError = error instanceof ToolInputError;
       const message = isInputError
@@ -306,9 +437,16 @@ export class OpenAiCompatibleProvider extends LlmProvider {
         ok: false,
         summary: isInputError ? error.message : 'Lỗi',
       });
-      return `Error: ${message}`;
+      return { content: `Error: ${message}`, images: [] };
     }
   }
+}
+
+/** Provider không hỗ trợ tool_choice bắt buộc có thể trả JSON trong text. */
+function extractJsonObject(text: string): string | null {
+  const start = text.indexOf('{');
+  const end = text.lastIndexOf('}');
+  return start >= 0 && end > start ? text.slice(start, end + 1) : null;
 }
 
 /**

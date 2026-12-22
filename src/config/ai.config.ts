@@ -16,6 +16,21 @@ const DEFAULT_MODELS: Record<AiProviderName, string> = {
   'openai-compatible': '',
 };
 
+/**
+ * Model nhẹ cho việc nhỏ (gợi ý trường khi tạo card). Model Claude chỉ hợp lệ
+ * với provider claude; provider khác mà để tên Claude (giá trị mặc định cũ)
+ * thì dùng luôn AI_MODEL.
+ */
+const resolveLightModel = (provider: AiProviderName): string | undefined => {
+  const light = firstNonEmpty(process.env.AI_MODEL_LIGHT);
+  if (provider === 'claude') {
+    return light ?? 'claude-haiku-4-5';
+  }
+  return light && !/^claude/i.test(light)
+    ? light
+    : (firstNonEmpty(process.env.AI_MODEL) ?? DEFAULT_MODELS[provider]);
+};
+
 export const aiConfig = registerAs('ai', () => {
   const provider = (firstNonEmpty(process.env.AI_PROVIDER) ??
     'claude') as AiProviderName;
@@ -31,9 +46,25 @@ export const aiConfig = registerAs('ai', () => {
       provider === 'gemini' ? GEMINI_OPENAI_BASE_URL : undefined,
     ),
     model: firstNonEmpty(process.env.AI_MODEL) ?? DEFAULT_MODELS[provider],
-    modelLight: process.env.AI_MODEL_LIGHT ?? 'claude-haiku-4-5',
+    modelLight: resolveLightModel(provider),
     maxOutputTokens: Number(process.env.AI_MAX_OUTPUT_TOKENS ?? 8000),
     // Số lượt /ai/chat mỗi user mỗi ngày (UTC); 0 = không giới hạn. Xem AiQuotaService.
     dailyRequestLimit: Number(process.env.AI_DAILY_REQUEST_LIMIT ?? 200),
+    // Embedding cho tìm kiếm ngữ nghĩa / phát hiện card trùng. Để trống thì
+    // tự dùng key Gemini (AI_PROVIDER=gemini); không có key → so khớp từ khoá.
+    embeddingApiKey:
+      firstNonEmpty(process.env.EMBEDDING_API_KEY) ??
+      (provider === 'gemini'
+        ? firstNonEmpty(process.env.AI_API_KEY)
+        : undefined),
+    embeddingBaseUrl:
+      firstNonEmpty(process.env.EMBEDDING_BASE_URL) ??
+      (firstNonEmpty(process.env.EMBEDDING_API_KEY)
+        ? undefined
+        : provider === 'gemini'
+          ? GEMINI_OPENAI_BASE_URL
+          : undefined),
+    embeddingModel:
+      firstNonEmpty(process.env.EMBEDDING_MODEL) ?? 'gemini-embedding-001',
   };
 });

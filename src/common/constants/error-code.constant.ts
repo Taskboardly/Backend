@@ -101,6 +101,10 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   [ErrorCode.AI_QUOTA_EXCEEDED]:
     'Daily AI assistant limit reached. Try again tomorrow',
   [ErrorCode.AI_PROPOSAL_NOT_FOUND]: 'AI proposal not found',
+  [ErrorCode.AI_NOT_CONFIGURED]:
+    'AI assistant is not configured on the server (missing API key)',
+  [ErrorCode.AI_UNAVAILABLE]:
+    'The AI provider did not respond. Please try again',
 
   // Notification
   [ErrorCode.NOTIFICATION_NOT_FOUND]: 'Notification not found',

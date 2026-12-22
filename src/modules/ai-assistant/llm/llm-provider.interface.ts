@@ -14,9 +14,22 @@ export interface LlmTool {
   run(input: unknown): Promise<LlmToolResult>;
 }
 
+/**
+ * Nội dung nhị phân tool đưa cho model đọc (ảnh, PDF). Claude nhận trực tiếp
+ * trong tool_result; provider kiểu OpenAI nhận ảnh qua image_url, còn PDF thì
+ * dùng `fallbackText` (chữ đã trích).
+ */
+export interface LlmMedia {
+  mimeType: string;
+  base64: string;
+  fallbackText?: string;
+}
+
 export interface LlmToolResult {
   /** Nội dung trả cho model. */
   content: string;
+  /** Ảnh / PDF kèm theo nội dung (tool read_attachment). */
+  media?: LlmMedia[];
   /** Tóm tắt ngắn hiện ở UI. */
   summary: string;
   /** Event bổ sung (cards / proposal) đẩy xuống FE. */
@@ -36,8 +49,35 @@ export interface LlmChatOptions {
   emit: (event: AiStreamEvent) => void;
 }
 
+export interface LlmStructuredOptions {
+  system: string;
+  prompt: string;
+  /** Tên "tool" ép model gọi — kết quả chính là input của tool này. */
+  name: string;
+  description: string;
+  /** JSON Schema của kết quả. */
+  schema: Record<string, unknown>;
+  /** true = dùng AI_MODEL_LIGHT (rẻ, nhanh) cho việc nhỏ như điền form. */
+  light?: boolean;
+  maxTokens?: number;
+  signal?: AbortSignal;
+}
+
+export interface LlmStructuredResult {
+  data: unknown;
+  usage: AiUsage;
+  model: string;
+}
+
 export abstract class LlmProvider {
   abstract isConfigured(): boolean;
   /** Chạy trọn vòng lặp chat + tool calling, stream token qua `emit`. */
   abstract chat(options: LlmChatOptions): Promise<AiUsage>;
+  /**
+   * Một lượt không stream, ép model trả JSON theo `schema` (qua tool bắt buộc
+   * — cách chạy được trên mọi provider). Validate lại ở nơi gọi.
+   */
+  abstract generateStructured(
+    options: LlmStructuredOptions,
+  ): Promise<LlmStructuredResult>;
 }
