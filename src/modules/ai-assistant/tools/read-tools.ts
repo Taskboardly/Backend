@@ -33,7 +33,7 @@ const attachmentSelect = {
   },
 };
 
-const parseHours = (value: string | null): number => {
+export const parseHours = (value: string | null): number => {
   if (!value) {
     return 0;
   }
@@ -254,7 +254,8 @@ export const createGetCardTool = (ctx: AiToolContext): LlmTool => ({
   label: 'Đang đọc card…',
   description:
     'Lấy chi tiết một card (mô tả đầy đủ + 10 comment gần nhất) theo cardId hoặc cardCode (vd "BL-12"). ' +
-    'Dùng khi cần tóm tắt, phân tích hoặc trước khi đề xuất sửa/xoá card.',
+    'Dùng khi cần tóm tắt, phân tích hoặc trước khi đề xuất sửa/xoá card. ' +
+    'Kết quả có danh sách file đính kèm (attachmentId); muốn xem nội dung file thì gọi read_attachment.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -311,11 +312,14 @@ export const createGetCardTool = (ctx: AiToolContext): LlmTool => ({
     );
     const comments = card.comments.slice(omittedComments);
     const toAttachment = (file: {
+      id: number;
       fileName: string;
       mimeType: string;
       fileSize: number;
       createdAt: Date;
     }) => ({
+      // id để gọi read_attachment khi cần đọc nội dung file.
+      attachmentId: file.id,
       fileName: file.fileName,
       mimeType: file.mimeType,
       fileSize: file.fileSize,

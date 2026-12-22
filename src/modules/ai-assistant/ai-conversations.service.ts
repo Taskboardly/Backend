@@ -241,6 +241,7 @@ export class AiConversationsService {
         resultCardId: dto.resultCardId ?? block.state.resultCardId,
         resultCardCode: dto.resultCardCode ?? block.state.resultCardCode,
         error: dto.error,
+        itemResults: dto.itemResults ?? block.state.itemResults,
       };
       blocks[index] = { kind: 'proposal', state: nextState };
       await this.prisma.aiMessage.update({

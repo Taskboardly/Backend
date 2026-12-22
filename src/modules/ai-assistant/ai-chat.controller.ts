@@ -8,7 +8,6 @@ import {
   Patch,
   Post,
   Query,
-  Req,
   Res,
 } from '@nestjs/common';
 import {
@@ -24,7 +23,7 @@ import {
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import { Request, Response } from 'express';
+import { Response } from 'express';
 import { CurrentUser } from '@common/decorators/current-user.decorator';
 import {
   ApiItemResponse,
@@ -76,7 +75,6 @@ export class AiChatController {
   async chat(
     @CurrentUser() user: JwtPayload,
     @Body() dto: AiChatRequestDto,
-    @Req() req: Request,
     @Res() res: Response,
   ): Promise<void> {
     // Quyền/ngữ cảnh kiểm tra trước, lỗi trả JSON chuẩn qua HttpExceptionFilter.
@@ -84,7 +82,7 @@ export class AiChatController {
 
     // Không await: stream có thể dài hơn TimeoutInterceptor (30s). Service tự
     // bắt mọi lỗi và đóng response.
-    void this.aiChatService.stream(session, req, res);
+    void this.aiChatService.stream(session, res);
   }
 
   @ApiOperation({

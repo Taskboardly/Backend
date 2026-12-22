@@ -4,7 +4,14 @@ import Anthropic from '@anthropic-ai/sdk';
 import { ConfigKey } from '@common/enums/config-key.enum';
 import { AiUsage } from '../ai-stream-event';
 import { ToolInputError } from '../tools/tool-context';
-import { LlmChatOptions, LlmProvider, LlmTool } from './llm-provider.interface';
+import {
+  LlmChatOptions,
+  LlmMedia,
+  LlmProvider,
+  LlmStructuredOptions,
+  LlmStructuredResult,
+  LlmTool,
+} from './llm-provider.interface';
 
 type BetaMessageParam = Anthropic.Beta.BetaMessageParam;
 type BetaTool = Anthropic.Beta.BetaTool;
@@ -158,6 +165,48 @@ export class ClaudeProvider extends LlmProvider {
     return usage;
   }
 
+  async generateStructured(
+    options: LlmStructuredOptions,
+  ): Promise<LlmStructuredResult> {
+    const model = options.light
+      ? (this.config.get<string>(ConfigKey.AI_MODEL_LIGHT) ??
+        'claude-haiku-4-5')
+      : (this.config.get<string>(ConfigKey.AI_MODEL) ?? 'claude-opus-5-5');
+    const message = await this.getClient().messages.create(
+      {
+        model,
+        max_tokens: options.maxTokens ?? 2000,
+        system: options.system,
+        messages: [{ role: 'user', content: options.prompt }],
+        tools: [
+          {
+            name: options.name,
+            description: options.description,
+            input_schema: options.schema as Anthropic.Tool['input_schema'],
+          },
+        ],
+        tool_choice: { type: 'tool', name: options.name },
+      },
+      { signal: options.signal },
+    );
+    const toolUse = message.content.find(
+      (block): block is Anthropic.ToolUseBlock => block.type === 'tool_use',
+    );
+    if (!toolUse) {
+      throw new Error('Model did not return structured output.');
+    }
+    return {
+      data: toolUse.input,
+      model,
+      usage: {
+        inputTokens: message.usage.input_tokens,
+        outputTokens: message.usage.output_tokens,
+        cacheReadTokens: message.usage.cache_read_input_tokens ?? 0,
+        iterations: 1,
+      },
+    };
+  }
+
   private async runTool(
     options: LlmChatOptions,
     toolUse: BetaToolUseBlock,
@@ -197,7 +246,12 @@ export class ClaudeProvider extends LlmProvider {
       return {
         type: 'tool_result',
         tool_use_id: toolUse.id,
-        content: result.content,
+        content: result.media?.length
+          ? [
+              { type: 'text', text: result.content },
+              ...result.media.map(toClaudeMediaBlock),
+            ]
+          : result.content,
       };
     } catch (error) {
       const isInputError = error instanceof ToolInputError;
@@ -228,4 +282,31 @@ export class ClaudeProvider extends LlmProvider {
       };
     }
   }
+}
+
+/** Ảnh → block image; PDF → block document (Claude đọc cả bố cục, bảng). */
+function toClaudeMediaBlock(
+  media: LlmMedia,
+):
+  | Anthropic.Beta.BetaImageBlockParam
+  | Anthropic.Beta.BetaRequestDocumentBlock {
+  if (media.mimeType === 'application/pdf') {
+    return {
+      type: 'document',
+      source: {
+        type: 'base64',
+        media_type: 'application/pdf',
+        data: media.base64,
+      },
+    };
+  }
+  return {
+    type: 'image',
+    source: {
+      type: 'base64',
+      media_type:
+        media.mimeType as Anthropic.Beta.BetaBase64ImageSource['media_type'],
+      data: media.base64,
+    },
+  };
 }

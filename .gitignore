@@ -13,3 +13,6 @@ pnpm-debug.log*
 .vscode
 *.log
 prisma/dev.db
+
+# kết quả chạy đánh giá AI
+scripts/ai-eval/results/

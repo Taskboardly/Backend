@@ -4,9 +4,13 @@ import { ConfigKey } from '@common/enums/config-key.enum';
 import { BoardsModule } from '@modules/boards/boards.module';
 import { AiChatController } from './ai-chat.controller';
 import { AiChatService } from './ai-chat.service';
+import { AiSuggestController } from './ai-suggest.controller';
+import { AiSuggestService } from './ai-suggest.service';
 import { AiConversationsService } from './ai-conversations.service';
 import { AiBoardContextService } from './board-context.service';
 import { AiQuotaService } from './ai-quota.service';
+import { EmbeddingClient } from './similarity/embedding.client';
+import { CardSimilarityService } from './similarity/card-similarity.service';
 import { ClaudeProvider } from './llm/claude.provider';
 import { LlmProvider } from './llm/llm-provider.interface';
 import { OpenAiCompatibleProvider } from './llm/openai-compatible.provider';
@@ -20,12 +24,15 @@ import { StorageModule } from '@shared/storage/storage.module';
  */
 @Module({
   imports: [BoardsModule, StorageModule, RedisModule],
-  controllers: [AiChatController],
+  controllers: [AiChatController, AiSuggestController],
   providers: [
     AiChatService,
+    AiSuggestService,
     AiConversationsService,
     AiBoardContextService,
     AiQuotaService,
+    EmbeddingClient,
+    CardSimilarityService,
     {
       provide: LlmProvider,
       inject: [ConfigService],

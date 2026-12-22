@@ -1,9 +1,11 @@
 import { BoardMemberRole } from '@prisma/client';
 import { PrismaService } from '@database/prisma/prisma.service';
+import { StorageService } from '@shared/storage/storage.service';
 import {
   AiBoardContext,
   AiBoardContextService,
 } from '../board-context.service';
+import { CardSimilarityService } from '../similarity/card-similarity.service';
 
 export interface AiToolContext {
   boardId: number;
@@ -17,6 +19,8 @@ export interface AiToolContext {
   today: string;
   prisma: PrismaService;
   boardContext: AiBoardContextService;
+  similarity: CardSimilarityService;
+  storage: StorageService;
 }
 
 /** Lỗi do model truyền input sai — trả về cho model để nó tự sửa. */

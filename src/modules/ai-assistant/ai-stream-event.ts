@@ -18,13 +18,37 @@ export type AiCardSummary = {
   isDone: boolean;
 };
 
-export type AiProposalType = 'create_card' | 'update_card' | 'delete_card';
+export type AiProposalType =
+  | 'create_card'
+  | 'update_card'
+  | 'delete_card'
+  /** Hàng loạt: chi tiết nằm trong `items`, mỗi item áp dụng như một đề xuất lẻ. */
+  | 'create_cards'
+  | 'update_cards';
 
 export type AiProposalField = {
   key: string;
   label: string;
   before?: string | null;
   after?: string | null;
+};
+
+/** Một dòng trong đề xuất hàng loạt. */
+export type AiProposalItem = {
+  /** Khoá ổn định trong đề xuất (i0, i1…). */
+  key: string;
+  type: 'create_card' | 'update_card';
+  payload: Record<string, unknown>;
+  card?: AiCardSummary;
+  fields: AiProposalField[];
+};
+
+export type AiProposalItemResult = {
+  key: string;
+  status: 'applied' | 'failed' | 'skipped';
+  cardId?: number;
+  cardCode?: string;
+  error?: string;
 };
 
 export type AiProposal = {
@@ -36,6 +60,8 @@ export type AiProposal = {
   card?: AiCardSummary;
   /** Các field hiển thị cho người dùng duyệt (đã resolve tên cột/người…). */
   fields: AiProposalField[];
+  /** Chỉ có ở đề xuất hàng loạt (`create_cards` / `update_cards`). */
+  items?: AiProposalItem[];
   reason?: string;
 };
 
@@ -59,6 +85,8 @@ export type AiProposalState = {
   resultCardId?: number;
   resultCardCode?: string;
   error?: string;
+  /** Kết quả từng dòng của đề xuất hàng loạt. */
+  itemResults?: AiProposalItemResult[];
 };
 
 /** Block UI lưu trong `ai_messages.blocks` — FE render lại y hệt lúc stream. */

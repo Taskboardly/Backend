@@ -1,11 +1,14 @@
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsIn,
   IsInt,
   IsOptional,
   IsString,
   MaxLength,
   Min,
+  ValidateNested,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { AiMessageRole } from '@prisma/client';
@@ -17,6 +20,36 @@ export class ListAiConversationsQueryDto {
   @IsInt()
   @Min(1)
   boardId: number;
+}
+
+export class AiProposalItemResultDto {
+  @ApiProperty({ example: 'i0' })
+  @IsString()
+  @MaxLength(10)
+  key: string;
+
+  @ApiProperty({ enum: ['applied', 'failed', 'skipped'] })
+  @IsIn(['applied', 'failed', 'skipped'])
+  status: 'applied' | 'failed' | 'skipped';
+
+  @ApiPropertyOptional({ example: 31 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  cardId?: number;
+
+  @ApiPropertyOptional({ example: 'BL-31' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  cardCode?: string;
+
+  @ApiPropertyOptional({ example: 'Title too long' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  error?: string;
 }
 
 export class UpdateAiProposalDto {
@@ -42,6 +75,17 @@ export class UpdateAiProposalDto {
   @IsString()
   @MaxLength(500)
   error?: string;
+
+  @ApiPropertyOptional({
+    type: [AiProposalItemResultDto],
+    description: 'Kết quả từng dòng của đề xuất hàng loạt.',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(30)
+  @ValidateNested({ each: true })
+  @Type(() => AiProposalItemResultDto)
+  itemResults?: AiProposalItemResultDto[];
 }
 
 export class AiConversationSummaryDto {

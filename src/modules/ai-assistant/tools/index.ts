@@ -7,10 +7,17 @@ import {
 } from './read-tools';
 import {
   createProposeCreateCardTool,
+  createProposeCreateCardsTool,
   createProposeDeleteCardTool,
   createProposeUpdateCardTool,
+  createProposeUpdateCardsTool,
 } from './propose-tools';
 import { createSetUiLanguageTool } from './ui-tools';
+import { createAnalyzeRisksTool, createGetActivityTool } from './insight-tools';
+import {
+  createFindSimilarCardsTool,
+  createReadAttachmentTool,
+} from './content-tools';
 
 /**
  * Tool đọc luôn có; tool đề xuất ghi chỉ đăng ký khi user là contributor,
@@ -22,6 +29,10 @@ export const buildTools = (ctx: AiToolContext): LlmTool[] => {
     createSearchCardsTool(ctx),
     createGetCardTool(ctx),
     createGetStatisticsTool(ctx),
+    createGetActivityTool(ctx),
+    createAnalyzeRisksTool(ctx),
+    createFindSimilarCardsTool(ctx),
+    createReadAttachmentTool(ctx),
     createSetUiLanguageTool(),
   ];
 
@@ -29,6 +40,8 @@ export const buildTools = (ctx: AiToolContext): LlmTool[] => {
     tools.push(
       createProposeCreateCardTool(ctx),
       createProposeUpdateCardTool(ctx),
+      createProposeCreateCardsTool(ctx),
+      createProposeUpdateCardsTool(ctx),
     );
   }
   if (ctx.canDelete) {

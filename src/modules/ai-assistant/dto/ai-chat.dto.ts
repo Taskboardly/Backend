@@ -13,6 +13,15 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { AiProposalType } from '../ai-stream-event';
+
+export const AI_PROPOSAL_TYPES: AiProposalType[] = [
+  'create_card',
+  'update_card',
+  'delete_card',
+  'create_cards',
+  'update_cards',
+];
 
 export class AiChatContextDto {
   @ApiPropertyOptional({ example: 'card', description: 'Trang đang mở.' })
@@ -35,9 +44,9 @@ export class AiAppliedActionDto {
   @MaxLength(40)
   proposalId: string;
 
-  @ApiProperty({ enum: ['create_card', 'update_card', 'delete_card'] })
-  @IsIn(['create_card', 'update_card', 'delete_card'])
-  type: 'create_card' | 'update_card' | 'delete_card';
+  @ApiProperty({ enum: AI_PROPOSAL_TYPES })
+  @IsIn(AI_PROPOSAL_TYPES)
+  type: AiProposalType;
 
   @ApiProperty({ enum: ['applied', 'cancelled', 'failed'] })
   @IsIn(['applied', 'cancelled', 'failed'])
@@ -61,6 +70,34 @@ export class AiAppliedActionDto {
   @IsString()
   @MaxLength(500)
   error?: string;
+
+  @ApiPropertyOptional({
+    example: ['BL-31', 'BL-32'],
+    description: 'Đề xuất hàng loạt: mã các card đã áp dụng thành công.',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(30)
+  @IsString({ each: true })
+  @MaxLength(40, { each: true })
+  cardCodes?: string[];
+
+  @ApiPropertyOptional({ example: 1, description: 'Số dòng áp dụng lỗi.' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  failedCount?: number;
+
+  @ApiPropertyOptional({
+    example: 2,
+    description: 'Số dòng người dùng bỏ chọn.',
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  skippedCount?: number;
 }
 
 export class AiChatRequestDto {
