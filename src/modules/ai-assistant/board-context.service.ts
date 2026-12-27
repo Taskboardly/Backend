@@ -38,8 +38,13 @@ export type AiBoardContext = {
   }[];
 };
 
+// "Xong" đứng một mình cũng là cột đã xong, nhưng "Chưa xong", "Sắp xong",
+// "Gần xong" thì không.
 const DONE_LIKE_PATTERN =
-  /\b(done|closed?|complete[d]?|finish(ed)?|resolved|released|shipped)\b|hoàn thành|đã xong|đóng/i;
+  /\b(done|closed?|complete[d]?|finish(ed)?|resolved|released|shipped)\b|hoàn thành|hoàn tất|(?<!(?:chưa|sắp|gần)\s)\bxong\b|đóng/iu;
+
+export const isDoneLikeColumnTitle = (title: string): boolean =>
+  DONE_LIKE_PATTERN.test(title);
 
 export const aiCardSelect = {
   id: true,
@@ -128,7 +133,7 @@ export class AiBoardContextService {
         title: column.title,
         statusColor: column.statusColor,
         position: column.position,
-        isDoneLike: DONE_LIKE_PATTERN.test(column.title),
+        isDoneLike: isDoneLikeColumnTitle(column.title),
       })),
       members: board.members.map((member) => ({
         userId: member.userId,
