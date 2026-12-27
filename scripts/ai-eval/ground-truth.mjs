@@ -2,7 +2,7 @@
 // (cột "xong" theo tên cột, quá hạn = dueDate < hôm nay và chưa xong).
 
 const DONE_LIKE =
-  /\b(done|closed?|complete[d]?|finish(ed)?|resolved|released|shipped)\b|hoàn thành|đã xong|đóng/i;
+  /\b(done|closed?|complete[d]?|finish(ed)?|resolved|released|shipped)\b|hoàn thành|hoàn tất|(?<!(?:chưa|sắp|gần)\s)\bxong\b|đóng/iu;
 
 const iso = (date) => (date ? date.toISOString().slice(0, 10) : null);
 const addDays = (isoDate, days) => {
