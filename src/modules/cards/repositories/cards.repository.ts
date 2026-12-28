@@ -293,6 +293,67 @@ export class CardsRepository {
     });
   }
 
+  /**
+   * Cột "xong" của board = cột chưa xoá mềm có position lớn nhất (hoà → id lớn nhất),
+   * cùng quy ước với cron nhắc hạn (NotificationContextRepository.findLastColumnIdByBoard).
+   */
+  async findLastColumnId(boardId: number): Promise<number | undefined> {
+    const column = await this.prisma.column.findFirst({
+      where: { boardId, deletedAt: null },
+      orderBy: [{ position: 'desc' }, { id: 'desc' }],
+      select: { id: true },
+    });
+    return column?.id;
+  }
+
+  /**
+   * Card chưa xong có dueDate tới hết `to` (Date 00:00 UTC so trên cột @db.Date),
+   * hạn sớm nhất trước, cùng hạn thì priority cao trước. Đếm riêng quá hạn / hôm nay /
+   * sắp tới (so với `today`) để FE hiện số trên từng nhóm dù chỉ lấy `take` card.
+   */
+  async findDueByBoard(params: {
+    boardId: number;
+    excludeColumnId?: number;
+    assigneeUserId?: number;
+    to: Date;
+    today: Date;
+    take: number;
+  }) {
+    const where: Prisma.CardWhereInput = {
+      boardId: params.boardId,
+      deletedAt: null,
+      column: { deletedAt: null },
+      dueDate: { lte: params.to },
+      ...(params.excludeColumnId !== undefined
+        ? { columnId: { not: params.excludeColumnId } }
+        : {}),
+      ...(params.assigneeUserId !== undefined
+        ? { assigneeUserId: params.assigneeUserId }
+        : {}),
+    };
+    const withDue = (
+      dueDate: Prisma.DateTimeNullableFilter,
+    ): Prisma.CardWhereInput => ({ AND: [where, { dueDate }] });
+
+    const [overdue, today, upcoming, items] = await this.prisma.$transaction([
+      this.prisma.card.count({ where: withDue({ lt: params.today }) }),
+      this.prisma.card.count({ where: withDue({ equals: params.today }) }),
+      this.prisma.card.count({ where: withDue({ gt: params.today }) }),
+      this.prisma.card.findMany({
+        where,
+        orderBy: [
+          { dueDate: 'asc' },
+          { priority: { sort: 'desc', nulls: 'last' } },
+          { id: 'asc' },
+        ],
+        take: params.take,
+        select: cardDetailSelect,
+      }),
+    ]);
+
+    return { counts: { overdue, today, upcoming }, items };
+  }
+
   private buildBoardCardsWhere(
     boardId: number,
     query: ListBoardCardsQueryDto,

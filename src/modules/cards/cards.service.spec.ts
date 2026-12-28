@@ -1,6 +1,7 @@
 import { StatusColor } from '@prisma/client';
 import { mock, MockProxy } from 'jest-mock-extended';
 import { HttpStatus } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { NOTIFICATION_EVENTS } from '@modules/notifications/notification-events';
 import { Priority } from '@common/enums/priority.enum';
@@ -35,6 +36,7 @@ describe('CardsService', () => {
   let cardHistoryService: MockProxy<CardHistoryService>;
   let eventEmitter: MockProxy<EventEmitter2>;
   let storageService: MockProxy<StorageService>;
+  let configService: MockProxy<ConfigService>;
 
   const user = makeJwtPayload({ userId: 42 });
 
@@ -46,6 +48,8 @@ describe('CardsService', () => {
     attachmentsService = mock<AttachmentsService>();
     cardHistoryService = mock<CardHistoryService>();
     storageService = mockStorageService();
+    configService = mock<ConfigService>();
+    configService.get.mockReturnValue('Asia/Ho_Chi_Minh');
     cardHistoryService.recordCardUpdate.mockResolvedValue([]);
     eventEmitter = mock<EventEmitter2>();
     eventEmitter.emit.mockReturnValue(true);
@@ -69,6 +73,7 @@ describe('CardsService', () => {
       cardHistoryService,
       eventEmitter,
       storageService,
+      configService,
     );
   });
 
@@ -686,6 +691,117 @@ describe('CardsService', () => {
       expect(result.items).toHaveLength(2);
       expect(result.items[0].id).toBe(1);
       expect(result.items[1].id).toBe(2);
+    });
+  });
+
+  describe('findDueByBoard', () => {
+    const dbDate = (key: string) => new Date(`${key}T00:00:00.000Z`);
+
+    beforeEach(() => {
+      // 18:30Z ngày 27 = 01:30 ngày 28 giờ VN → "hôm nay" phải là 2026-12-28
+      jest.useFakeTimers().setSystemTime(new Date('2026-12-27T18:30:00Z'));
+      boardAccessService.ensureMember.mockResolvedValue(undefined as never);
+      cardsRepository.findLastColumnId.mockResolvedValue(99);
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('should propagate the error when the user is not a board member', async () => {
+      const error = new BusinessException(
+        ErrorCode.NOT_BOARD_MEMBER,
+        HttpStatus.FORBIDDEN,
+      );
+      boardAccessService.ensureMember.mockRejectedValue(error);
+
+      await expect(
+        service.findDueByBoard(user, 1, { days: 7, scope: 'all', limit: 6 }),
+      ).rejects.toThrow(error);
+      expect(cardsRepository.findDueByBoard).not.toHaveBeenCalled();
+    });
+
+    it('should query up to today + days in the cron timezone with no overdue limit, excluding the done column', async () => {
+      cardsRepository.findDueByBoard.mockResolvedValue({
+        counts: { overdue: 0, today: 0, upcoming: 0 },
+        items: [],
+      });
+
+      const result = await service.findDueByBoard(user, 5, {
+        days: 7,
+        scope: 'all',
+        limit: 6,
+      });
+
+      expect(cardsRepository.findLastColumnId).toHaveBeenCalledWith(5);
+      expect(cardsRepository.findDueByBoard).toHaveBeenCalledWith({
+        boardId: 5,
+        excludeColumnId: 99,
+        assigneeUserId: undefined,
+        to: dbDate('2027-01-04'),
+        today: dbDate('2026-12-28'),
+        take: 6,
+      });
+      expect(result).toEqual({
+        today: '2026-12-28',
+        days: 7,
+        total: 0,
+        counts: { overdue: 0, today: 0, upcoming: 0 },
+        items: [],
+      });
+    });
+
+    it('should filter by the caller when scope is mine', async () => {
+      cardsRepository.findDueByBoard.mockResolvedValue({
+        counts: { overdue: 0, today: 0, upcoming: 0 },
+        items: [],
+      });
+
+      await service.findDueByBoard(user, 5, {
+        days: 3,
+        scope: 'mine',
+        limit: 6,
+      });
+
+      expect(cardsRepository.findDueByBoard).toHaveBeenCalledWith(
+        expect.objectContaining({
+          assigneeUserId: 42,
+          to: dbDate('2026-12-31'),
+        }),
+      );
+    });
+
+    it('should add daysLeft and sum the group counts into total', async () => {
+      const overdue: any = makeCardRecord({
+        id: 1,
+        dueDate: dbDate('2026-12-25'),
+      });
+      const dueToday: any = makeCardRecord({
+        id: 2,
+        dueDate: dbDate('2026-12-28'),
+      });
+      const upcoming: any = makeCardRecord({
+        id: 3,
+        dueDate: dbDate('2027-01-02'),
+      });
+      cardsRepository.findDueByBoard.mockResolvedValue({
+        counts: { overdue: 2, today: 1, upcoming: 5 },
+        items: [overdue, dueToday, upcoming],
+      });
+
+      const result = await service.findDueByBoard(user, 5, {
+        days: 7,
+        scope: 'all',
+        limit: 3,
+      });
+
+      expect(result.total).toBe(8);
+      expect(result.counts).toEqual({ overdue: 2, today: 1, upcoming: 5 });
+      expect(result.items.map((item) => [item.id, item.daysLeft])).toEqual([
+        [1, -3],
+        [2, 0],
+        [3, 5],
+      ]);
     });
   });
 

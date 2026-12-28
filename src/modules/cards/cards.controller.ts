@@ -26,12 +26,14 @@ import {
   ApiDeleteCardDocs,
   ApiGetBoardCardsDocs,
   ApiGetCardDocs,
+  ApiGetDueCardsDocs,
   ApiMoveCardDocs,
   ApiUpdateCardDocs,
 } from './decorators/cards-swagger.decorator';
 import {
   CreateCardDto,
   ListBoardCardsQueryDto,
+  ListDueCardsQueryDto,
   MoveCardDto,
   UpdateCardDto,
 } from './dto/card.dto';
@@ -100,6 +102,16 @@ export class CardsController {
     @Query() query: ListBoardCardsQueryDto,
   ) {
     return this.cardsService.findByBoard(user, boardId, query);
+  }
+
+  @ApiGetDueCardsDocs()
+  @Get('boards/:id/cards/due')
+  findDueByBoard(
+    @CurrentUser() user: JwtPayload,
+    @Param('id', ParseIntPipe) boardId: number,
+    @Query() query: ListDueCardsQueryDto,
+  ) {
+    return this.cardsService.findDueByBoard(user, boardId, query);
   }
 
   @ApiMoveCardDocs()
