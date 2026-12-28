@@ -1,4 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { BoardMemberRole } from '@prisma/client';
 import { BusinessException } from '@common/exceptions/business.exception';
@@ -20,6 +21,7 @@ import { UploadedFile } from '@common/upload';
 import {
   CreateCardDto,
   ListBoardCardsQueryDto,
+  ListDueCardsQueryDto,
   MoveCardDto,
   UpdateCardDto,
 } from './dto/card.dto';
@@ -31,11 +33,23 @@ import {
   CardUserResponseDto,
   CardVersionResponseDto,
   DeleteCardResponseDto,
+  DueCardsResponseDto,
   MoveCardResponseDto,
 } from './dto/card-response.dto';
+import { ConfigKey } from '@common/enums/config-key.enum';
+import {
+  addDays,
+  dbDateToKey,
+  diffDays,
+  keyToDbDate,
+  toDateKey,
+} from '@modules/notifications/jobs/due-date.util';
 import { StorageService } from '@shared/storage/storage.service';
 import { CardHistoryService } from './card-history.service';
 import { CardsRepository } from './repositories/cards.repository';
+
+/** Giống mặc định của notification.config khi thiếu NOTIFICATION_CRON_TIMEZONE. */
+const DEFAULT_CRON_TIMEZONE = 'Asia/Ho_Chi_Minh';
 
 type CardRecord = NonNullable<
   Awaited<ReturnType<CardsRepository['findActiveById']>>
@@ -52,6 +66,7 @@ export class CardsService {
     private readonly cardHistoryService: CardHistoryService,
     private readonly eventEmitter: EventEmitter2,
     private readonly storageService: StorageService,
+    private readonly configService: ConfigService,
   ) {}
 
   async create(
@@ -204,6 +219,46 @@ export class CardsService {
     return {
       total: result.total,
       items: result.items.map((card) => this.toCardResponse(card, user.userId)),
+    };
+  }
+
+  /**
+   * Card sắp đến hạn của board cho trang chủ dự án: mọi card quá hạn, hôm nay và
+   * `days` ngày tới; bỏ card ở cột cuối (đã xong). "Hôm nay" và cột xong tính giống
+   * cron nhắc hạn. Khác cron: không giới hạn OVERDUE_REMIND_MAX_DAYS, vì ngừng nhắc
+   * không có nghĩa là card hết quá hạn. Mọi thành viên (kể cả GUEST) xem được.
+   */
+  async findDueByBoard(
+    user: JwtPayload,
+    boardId: number,
+    query: ListDueCardsQueryDto,
+  ): Promise<DueCardsResponseDto> {
+    await this.boardAccessService.ensureMember(boardId, user.userId);
+    const timezone = this.configService.get<string>(
+      ConfigKey.NOTIFICATION_CRON_TIMEZONE,
+      DEFAULT_CRON_TIMEZONE,
+    );
+    const today = toDateKey(new Date(), timezone);
+    const lastColumnId = await this.cardsRepository.findLastColumnId(boardId);
+    const result = await this.cardsRepository.findDueByBoard({
+      boardId,
+      excludeColumnId: lastColumnId,
+      assigneeUserId: query.scope === 'mine' ? user.userId : undefined,
+      to: keyToDbDate(addDays(today, query.days)),
+      today: keyToDbDate(today),
+      take: query.limit,
+    });
+
+    const { overdue, today: dueToday, upcoming } = result.counts;
+    return {
+      today,
+      days: query.days,
+      total: overdue + dueToday + upcoming,
+      counts: result.counts,
+      items: result.items.map((card) => ({
+        ...this.toCardResponse(card, user.userId),
+        daysLeft: card.dueDate ? diffDays(dbDateToKey(card.dueDate), today) : 0,
+      })),
     };
   }
 

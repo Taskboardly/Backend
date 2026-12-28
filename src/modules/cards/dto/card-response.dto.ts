@@ -149,6 +149,45 @@ export class BoardCardsResponseDto {
   items: CardResponseDto[];
 }
 
+export class DueCardResponseDto extends CardResponseDto {
+  @ApiProperty({
+    example: -2,
+    description: 'Số ngày còn lại tới hạn: âm = quá hạn, 0 = hôm nay.',
+  })
+  daysLeft: number;
+}
+
+export class DueCardsCountsDto {
+  @ApiProperty({ example: 2 })
+  overdue: number;
+
+  @ApiProperty({ example: 1 })
+  today: number;
+
+  @ApiProperty({ example: 4 })
+  upcoming: number;
+}
+
+export class DueCardsResponseDto {
+  @ApiProperty({
+    example: '2026-12-28',
+    description: 'Ngày hôm nay theo NOTIFICATION_CRON_TIMEZONE.',
+  })
+  today: string;
+
+  @ApiProperty({ example: 7 })
+  days: number;
+
+  @ApiProperty({ example: 7, description: 'Tổng số card khớp (trước limit).' })
+  total: number;
+
+  @ApiProperty({ type: DueCardsCountsDto })
+  counts: DueCardsCountsDto;
+
+  @ApiProperty({ type: [DueCardResponseDto] })
+  items: DueCardResponseDto[];
+}
+
 export class MoveCardResponseDto {
   @ApiProperty({ example: 'Successfully!' })
   updateResult: string;

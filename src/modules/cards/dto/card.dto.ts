@@ -2,9 +2,11 @@ import { Transform, Type } from 'class-transformer';
 import {
   IsArray,
   IsDateString,
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
+  Max,
   MaxLength,
   Min,
   MinLength,
@@ -283,6 +285,42 @@ export class ListBoardCardsQueryDto {
   @IsInt()
   @Min(1)
   limit = 10;
+}
+
+export const DUE_CARDS_SCOPES = ['all', 'mine'] as const;
+export type DueCardsScope = (typeof DUE_CARDS_SCOPES)[number];
+
+/** Danh sách "sắp đến hạn" ở trang chủ dự án. */
+export class ListDueCardsQueryDto {
+  @ApiPropertyOptional({
+    example: 7,
+    default: 7,
+    description:
+      'Lấy card có hạn từ hôm nay đến hôm nay + days (kèm card quá hạn).',
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(30)
+  days = 7;
+
+  @ApiPropertyOptional({
+    enum: DUE_CARDS_SCOPES,
+    default: 'all',
+    description: 'all = cả board, mine = chỉ card giao cho người gọi.',
+  })
+  @IsOptional()
+  @IsIn(DUE_CARDS_SCOPES)
+  scope: DueCardsScope = 'all';
+
+  @ApiPropertyOptional({ example: 6, default: 6 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(50)
+  limit = 6;
 }
 
 export class MoveCardItemDto {

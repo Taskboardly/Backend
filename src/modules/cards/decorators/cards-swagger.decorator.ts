@@ -24,6 +24,7 @@ import {
 import { CreateCardDto, UpdateCardDto } from '../dto/card.dto';
 import {
   BoardCardsResponseDto,
+  DueCardsResponseDto,
   CardResponseDto,
   DeleteCardResponseDto,
   MoveCardResponseDto,
@@ -142,6 +143,30 @@ export function ApiGetBoardCardsDocs() {
     ApiOkResponse({
       description: 'Board cards.',
       type: BoardCardsResponseDto,
+    }),
+    ApiBadRequestResponse({
+      description: 'Invalid query.',
+      type: ApiErrorResponseDto,
+    }),
+    ApiForbiddenResponse({
+      description: 'Current user is not a board member.',
+      type: ApiErrorResponseDto,
+    }),
+  );
+}
+
+export function ApiGetDueCardsDocs() {
+  return applyDecorators(
+    ApiOperation({
+      summary: 'List due-soon and overdue board cards',
+      description:
+        'Open cards (not in the last column) that are overdue, due today or due within `days` days, earliest due date first. Used by the project home page.',
+    }),
+    ApiParam({ name: 'id', type: Number, example: 1 }),
+    ...authDocs,
+    ApiOkResponse({
+      description: 'Due cards with per-group counts.',
+      type: DueCardsResponseDto,
     }),
     ApiBadRequestResponse({
       description: 'Invalid query.',

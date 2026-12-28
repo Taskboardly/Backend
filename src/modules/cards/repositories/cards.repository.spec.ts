@@ -94,4 +94,88 @@ describe('CardsRepository', () => {
       );
     });
   });
+
+  describe('findLastColumnId', () => {
+    it('should pick the live column with the highest position, ties by id', async () => {
+      prisma.column.findFirst.mockResolvedValue({ id: 7 } as never);
+
+      await expect(repository.findLastColumnId(4)).resolves.toBe(7);
+      expect(prisma.column.findFirst).toHaveBeenCalledWith({
+        where: { boardId: 4, deletedAt: null },
+        orderBy: [{ position: 'desc' }, { id: 'desc' }],
+        select: { id: true },
+      });
+    });
+
+    it('should return undefined when the board has no column', async () => {
+      prisma.column.findFirst.mockResolvedValue(null);
+
+      await expect(repository.findLastColumnId(4)).resolves.toBeUndefined();
+    });
+  });
+
+  describe('findDueByBoard', () => {
+    const to = new Date('2027-01-04T00:00:00.000Z');
+    const today = new Date('2026-12-28T00:00:00.000Z');
+
+    beforeEach(() => {
+      prisma.$transaction.mockImplementation(((ops: Promise<unknown>[]) =>
+        Promise.all(ops)) as never);
+      prisma.card.count
+        .mockResolvedValueOnce(2 as never)
+        .mockResolvedValueOnce(1 as never)
+        .mockResolvedValueOnce(4 as never);
+      prisma.card.findMany.mockResolvedValue([{ id: 1 }] as never);
+    });
+
+    it('should skip the done column, filter the assignee and sort by due date then priority', async () => {
+      const result = await repository.findDueByBoard({
+        boardId: 4,
+        excludeColumnId: 9,
+        assigneeUserId: 42,
+        to,
+        today,
+        take: 6,
+      });
+
+      const where = {
+        boardId: 4,
+        deletedAt: null,
+        column: { deletedAt: null },
+        dueDate: { lte: to },
+        columnId: { not: 9 },
+        assigneeUserId: 42,
+      };
+      expect(prisma.card.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where,
+          orderBy: [
+            { dueDate: 'asc' },
+            { priority: { sort: 'desc', nulls: 'last' } },
+            { id: 'asc' },
+          ],
+          take: 6,
+        }),
+      );
+      expect(prisma.card.count.mock.calls.map(([args]) => args)).toEqual([
+        { where: { AND: [where, { dueDate: { lt: today } }] } },
+        { where: { AND: [where, { dueDate: { equals: today } }] } },
+        { where: { AND: [where, { dueDate: { gt: today } }] } },
+      ]);
+      expect(result).toEqual({
+        counts: { overdue: 2, today: 1, upcoming: 4 },
+        items: [{ id: 1 }],
+      });
+    });
+
+    it('should leave out the column and assignee filters when not given', async () => {
+      await repository.findDueByBoard({ boardId: 4, to, today, take: 6 });
+
+      const { where } = prisma.card.findMany.mock.calls[0][0] as {
+        where: Record<string, unknown>;
+      };
+      expect(where).not.toHaveProperty('columnId');
+      expect(where).not.toHaveProperty('assigneeUserId');
+    });
+  });
 });
