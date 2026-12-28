@@ -68,6 +68,8 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   // Column
   [ErrorCode.COLUMN_NOT_FOUND]: 'Column not found',
   [ErrorCode.CARDS_NOT_BELONG_TO_COLUMN]: 'All cards must belong to the column',
+  [ErrorCode.CANNOT_DELETE_DEFAULT_COLUMN]:
+    'Default statuses cannot be deleted',
 
   // Version
   [ErrorCode.VERSION_NOT_FOUND]: 'Version not found',

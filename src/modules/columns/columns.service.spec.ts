@@ -41,6 +41,7 @@ describe('ColumnsService', () => {
         title: columns[0].title,
         statusColor: columns[0].statusColor,
         position: 0,
+        isDefault: false,
         createdAt: columns[0].createdAt,
         updatedAt: columns[0].updatedAt,
         _count: { cards: 3 },
@@ -79,6 +80,7 @@ describe('ColumnsService', () => {
         title: dto.title,
         statusColor: dto.statusColor,
         position: created.position,
+        isDefault: false,
         createdAt: created.createdAt,
         updatedAt: created.updatedAt,
         cards: [],
@@ -186,6 +188,7 @@ describe('ColumnsService', () => {
         title: 'Done',
         statusColor: updated.statusColor,
         position: updated.position,
+        isDefault: false,
         createdAt: updated.createdAt,
         updatedAt: updated.updatedAt,
       });
@@ -212,6 +215,22 @@ describe('ColumnsService', () => {
         status: HttpStatus.NOT_FOUND,
         response: { errorCode: ErrorCode.COLUMN_NOT_FOUND },
       });
+    });
+
+    it('should throw CANNOT_DELETE_DEFAULT_COLUMN 409 for a default column, even after it was renamed', async () => {
+      const column = makeColumnRecord({
+        id: 2,
+        boardId: 1,
+        title: 'Renamed',
+        isDefault: true,
+      });
+      columnsRepository.findActiveById.mockResolvedValue(column as never);
+
+      await expect(service.remove(user, 1, 2)).rejects.toMatchObject({
+        status: HttpStatus.CONFLICT,
+        response: { errorCode: ErrorCode.CANNOT_DELETE_DEFAULT_COLUMN },
+      });
+      expect(columnsRepository.softDeleteWithCards).not.toHaveBeenCalled();
     });
 
     it('should soft delete the column with its cards and return a fixed success message', async () => {

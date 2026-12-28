@@ -196,6 +196,8 @@ model Column {
   title       String      @db.VarChar(50)
   statusColor StatusColor @default(BLUE) @map("status_color")
   position    Int         @default(0)
+  /// Cột có sẵn khi tạo dự án (DEFAULT_COLUMNS): không cho xoá, kể cả đã đổi tên.
+  isDefault   Boolean     @default(false) @map("is_default")
   createdAt   DateTime    @default(now()) @map("created_at")
   updatedAt   DateTime    @updatedAt @map("updated_at")
   deletedAt   DateTime?   @map("deleted_at")

@@ -140,7 +140,13 @@ const duplicationSourceSelect = {
   columns: {
     where: { deletedAt: null },
     orderBy: { position: 'asc' as const },
-    select: { id: true, title: true, statusColor: true, position: true },
+    select: {
+      id: true,
+      title: true,
+      statusColor: true,
+      position: true,
+      isDefault: true,
+    },
   },
   issueTypes: {
     where: { deletedAt: null },
@@ -328,6 +334,7 @@ export class BoardsRepository {
             title: column.title,
             statusColor: column.statusColor,
             position: column.position,
+            isDefault: column.isDefault,
           },
         });
         columnIdMap.set(column.id, created.id);
@@ -452,6 +459,7 @@ export class BoardsRepository {
             title: column.title,
             statusColor: column.statusColor,
             position: column.position,
+            isDefault: column.isDefault,
           },
         });
         columnIds.push(created.id);

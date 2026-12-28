@@ -152,6 +152,7 @@ async function main(): Promise<void> {
           title: col.title,
           statusColor: col.statusColor,
           position: col.position,
+          isDefault: true,
         },
       });
       columns[col.title] = { id: column.id };

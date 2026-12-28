@@ -75,7 +75,15 @@ export class ColumnsService {
     boardId: number,
     columnId: number,
   ): Promise<DeleteColumnResponseDto> {
-    await this.ensureColumnBelongsToBoard(boardId, columnId);
+    const column = await this.ensureColumnBelongsToBoard(boardId, columnId);
+
+    if (column.isDefault) {
+      throw new BusinessException(
+        ErrorCode.CANNOT_DELETE_DEFAULT_COLUMN,
+        HttpStatus.CONFLICT,
+      );
+    }
+
     await this.columnsRepository.softDeleteWithCards(columnId, boardId);
 
     return {
@@ -126,6 +134,7 @@ export class ColumnsService {
       title: column.title,
       statusColor: column.statusColor,
       position: column.position,
+      isDefault: column.isDefault,
       createdAt: column.createdAt,
       updatedAt: column.updatedAt,
       ...('_count' in column ? { _count: column._count } : {}),

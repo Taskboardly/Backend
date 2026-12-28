@@ -2,6 +2,7 @@ import { applyDecorators } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
+  ApiConflictResponse,
   ApiForbiddenResponse,
   ApiNotFoundResponse,
   ApiOperation,
@@ -112,7 +113,7 @@ export function ApiDeleteColumnDocs() {
     ApiOperation({
       summary: 'Delete column',
       description:
-        'Soft delete a column and its cards, then normalize remaining column positions.',
+        'Soft delete a column and its cards, then normalize remaining column positions. Default columns are rejected.',
     }),
     ApiParam({ name: 'id', type: Number, example: 1 }),
     ...authDocs,
@@ -121,6 +122,11 @@ export function ApiDeleteColumnDocs() {
     }),
     ApiForbiddenResponse({
       description: 'Current user is not ADMIN or PM on this board.',
+      type: ApiErrorResponseDto,
+    }),
+    ApiConflictResponse({
+      description:
+        'CANNOT_DELETE_DEFAULT_COLUMN: the column is a default column of the board.',
       type: ApiErrorResponseDto,
     }),
     ApiNotFoundResponse({
