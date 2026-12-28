@@ -6,6 +6,7 @@ export type ColumnRecordFactory = {
   title: string;
   statusColor: StatusColor;
   position: number;
+  isDefault: boolean;
   createdAt: Date;
   updatedAt: Date;
   deletedAt: Date | null;
@@ -20,6 +21,7 @@ export const makeColumnRecord = (
   title: 'To Do',
   statusColor: StatusColor.BLUE,
   position: 0,
+  isDefault: false,
   createdAt: new Date('2026-01-01T00:00:00Z'),
   updatedAt: new Date('2026-01-01T00:00:00Z'),
   deletedAt: null,

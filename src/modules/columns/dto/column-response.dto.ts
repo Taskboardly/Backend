@@ -22,6 +22,12 @@ export class ColumnResponseDto {
   @ApiProperty({ example: 0 })
   position: number;
 
+  @ApiProperty({
+    example: true,
+    description: 'Default column created with the board; it cannot be deleted.',
+  })
+  isDefault: boolean;
+
   @ApiPropertyOptional({ type: ColumnCardCountDto })
   _count?: ColumnCardCountDto;
 

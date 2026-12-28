@@ -536,8 +536,20 @@ describe('BoardsRepository', () => {
       description: 'Original description',
       type: BoardType.PRIVATE,
       columns: [
-        { id: 1, title: 'To Do', statusColor: StatusColor.BLUE, position: 0 },
-        { id: 2, title: 'Done', statusColor: StatusColor.GREEN, position: 1 },
+        {
+          id: 1,
+          title: 'To Do',
+          statusColor: StatusColor.BLUE,
+          position: 0,
+          isDefault: true,
+        },
+        {
+          id: 2,
+          title: 'Done',
+          statusColor: StatusColor.GREEN,
+          position: 1,
+          isDefault: false,
+        },
       ],
       issueTypes: [{ id: 10, name: 'Bug', statusColor: StatusColor.RED }],
       versions: [
@@ -663,6 +675,7 @@ describe('BoardsRepository', () => {
           title: 'To Do',
           statusColor: StatusColor.BLUE,
           position: 0,
+          isDefault: true,
         },
       });
       expect(prisma.column.create).toHaveBeenNthCalledWith(2, {
@@ -671,6 +684,7 @@ describe('BoardsRepository', () => {
           title: 'Done',
           statusColor: StatusColor.GREEN,
           position: 1,
+          isDefault: false,
         },
       });
       expect(prisma.issueType.create).toHaveBeenCalledWith({
@@ -925,6 +939,11 @@ describe('BoardsRepository', () => {
       expect(prisma.column.create).toHaveBeenCalledTimes(
         DEFAULT_COLUMNS.length,
       );
+      for (const column of DEFAULT_COLUMNS) {
+        expect(prisma.column.create).toHaveBeenCalledWith({
+          data: { boardId: 99, ...column, isDefault: true },
+        });
+      }
       expect(prisma.issueType.create).toHaveBeenCalledTimes(
         SAMPLE_BOARD_ISSUE_TYPES.length,
       );

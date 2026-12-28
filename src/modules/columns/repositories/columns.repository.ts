@@ -9,6 +9,7 @@ const columnSelect = {
   title: true,
   statusColor: true,
   position: true,
+  isDefault: true,
   createdAt: true,
   updatedAt: true,
 } satisfies Prisma.ColumnSelect;
