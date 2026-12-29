@@ -143,6 +143,26 @@ export class CardsService {
     return this.toCardResponse(card, user.userId);
   }
 
+  /** Tra theo mã ticket (vd "TBL-53"); mã luôn lưu in hoa nên chuẩn hoá trước. */
+  async findOneByCode(
+    user: JwtPayload,
+    cardCode: string,
+  ): Promise<CardResponseDto> {
+    const card = await this.cardsRepository.findActiveByCode(
+      cardCode.trim().toUpperCase(),
+    );
+
+    if (!card) {
+      throw new BusinessException(
+        ErrorCode.CARD_NOT_FOUND,
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    await this.ensureBoardAccess(card.boardId, user.userId);
+    return this.toCardResponse(card, user.userId);
+  }
+
   async update(
     user: JwtPayload,
     id: number,

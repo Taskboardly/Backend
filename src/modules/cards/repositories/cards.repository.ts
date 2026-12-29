@@ -111,6 +111,13 @@ export class CardsRepository {
     });
   }
 
+  findActiveByCode(cardCode: string) {
+    return this.prisma.card.findFirst({
+      where: { cardCode, deletedAt: null },
+      select: cardDetailSelect,
+    });
+  }
+
   findActiveBoardId(id: number) {
     return this.prisma.card.findFirst({
       where: { id, deletedAt: null },

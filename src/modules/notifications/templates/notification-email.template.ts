@@ -76,7 +76,9 @@ export function buildNotificationLink(
     return `${ctx.frontendUrl}/invitations/${encodeURIComponent(p.invitationToken)}`;
   }
   if (input.boardId !== null && input.cardId !== null) {
-    return `${ctx.frontendUrl}/project/${input.boardId}/issues/${input.cardId}`;
+    // Link theo mã ticket; payload cũ thiếu mã thì dùng id (FE nhận cả hai).
+    const cardRef = encodeURIComponent(p.cardCode || String(input.cardId));
+    return `${ctx.frontendUrl}/project/${input.boardId}/issues/${cardRef}`;
   }
   if (input.boardId !== null) {
     return `${ctx.frontendUrl}/project/${input.boardId}/issues`;
