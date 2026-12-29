@@ -9,6 +9,7 @@ import {
   Post,
   Query,
   Res,
+  UploadedFile as UploadedFileParam,
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
@@ -32,7 +33,18 @@ import {
 import { ApiErrorResponseDto } from '@common/dto/response.dto';
 import { JwtPayload } from '@/types/jwt-payload.type';
 import { BoardAccessService } from '@modules/boards/board-access.service';
-import { AiChatRequestDto } from './dto/ai-chat.dto';
+import {
+  ApiSingleFileUploadDocs,
+  UploadedFile,
+  UseSingleFileUpload,
+  createUploadedFilePipe,
+} from '@common/upload';
+import {
+  AiChatRequestDto,
+  AiReadFileDto,
+  AiReadFileResponseDto,
+} from './dto/ai-chat.dto';
+import { CHAT_FILE_UPLOAD_OPTIONS, readChatFile } from './chat-files';
 import {
   AiConversationDetailDto,
   AiConversationSummaryDto,
@@ -83,6 +95,31 @@ export class AiChatController {
     // Không await: stream có thể dài hơn TimeoutInterceptor (30s). Service tự
     // bắt mọi lỗi và đóng response.
     void this.aiChatService.stream(session, res);
+  }
+
+  @ApiOperation({
+    summary: 'Read the text of a file dropped into the AI chat',
+    description:
+      'PDF, .docx, txt, csv, md up to 5 MB. The file is not stored: send the returned `text` ' +
+      'back in `files` of `POST /ai/chat`.',
+  })
+  @ApiSingleFileUploadDocs({
+    ...CHAT_FILE_UPLOAD_OPTIONS,
+    bodyType: AiReadFileDto,
+  })
+  @ApiItemResponse(AiReadFileResponseDto)
+  @ApiForbiddenResponse({ type: ApiErrorResponseDto })
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @UseSingleFileUpload(CHAT_FILE_UPLOAD_OPTIONS)
+  @Post('files')
+  async readFile(
+    @CurrentUser() user: JwtPayload,
+    @Body() dto: AiReadFileDto,
+    @UploadedFileParam(createUploadedFilePipe(CHAT_FILE_UPLOAD_OPTIONS))
+    file: UploadedFile,
+  ): Promise<AiReadFileResponseDto> {
+    await this.boardAccessService.ensureMember(dto.boardId, user.userId);
+    return readChatFile(file);
   }
 
   @ApiOperation({

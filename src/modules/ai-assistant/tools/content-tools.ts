@@ -25,7 +25,7 @@ const IMAGE_TYPES = new Set([
   'image/gif',
 ]);
 const TEXT_TYPES = new Set(['text/plain', 'text/csv', 'text/markdown']);
-const DOCX_TYPE =
+export const DOCX_TYPE =
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
 /* ─── E. Tìm theo ngữ nghĩa / card tương tự ─── */
@@ -181,7 +181,7 @@ export const extractPdfText = async (
   return { text: String(text), pages: totalPages };
 };
 
-const extractDocxText = async (buffer: Buffer): Promise<string> => {
+export const extractDocxText = async (buffer: Buffer): Promise<string> => {
   const mammoth = await import('mammoth');
   const result = await mammoth.extractRawText({ buffer });
   return result.value;

@@ -107,6 +107,8 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
     'AI assistant is not configured on the server (missing API key)',
   [ErrorCode.AI_UNAVAILABLE]:
     'The AI provider did not respond. Please try again',
+  [ErrorCode.AI_FILE_UNREADABLE]:
+    'No readable text found in this file. Scanned PDFs are not supported',
 
   // Notification
   [ErrorCode.NOTIFICATION_NOT_FOUND]: 'Notification not found',
