@@ -67,6 +67,15 @@ describe('notification-email.template', () => {
           input(NotificationType.CARD_ASSIGNED, basePayload),
           ctx,
         ),
+      ).toBe('http://localhost:3000/project/1/issues/PIPC-1');
+      expect(
+        buildNotificationLink(
+          input(NotificationType.CARD_ASSIGNED, {
+            ...basePayload,
+            cardCode: '',
+          }),
+          ctx,
+        ),
       ).toBe('http://localhost:3000/project/1/issues/5');
       expect(
         buildNotificationLink(

@@ -79,6 +79,26 @@ export function ApiCreateCardDocs() {
   );
 }
 
+export function ApiGetCardByCodeDocs() {
+  return applyDecorators(
+    ApiOperation({
+      summary: 'Get card detail by code',
+      description: 'Return card detail by card code (case-insensitive).',
+    }),
+    ApiParam({ name: 'cardCode', type: String, example: 'TBL-53' }),
+    ...authDocs,
+    ApiItemResponse(CardResponseDto, { description: 'Card detail.' }),
+    ApiForbiddenResponse({
+      description: 'Current user is not a board member.',
+      type: ApiErrorResponseDto,
+    }),
+    ApiNotFoundResponse({
+      description: 'Card not found.',
+      type: ApiErrorResponseDto,
+    }),
+  );
+}
+
 export function ApiGetCardDocs() {
   return applyDecorators(
     ApiOperation({

@@ -299,6 +299,50 @@ describe('CardsService', () => {
     });
   });
 
+  describe('findOneByCode', () => {
+    it('should look up the uppercased code and return the card', async () => {
+      const record: any = makeCardRecord({ id: 5 });
+      cardsRepository.findActiveByCode.mockResolvedValue(record);
+      boardAccessService.ensureMember.mockResolvedValue(undefined as never);
+
+      const result = await service.findOneByCode(user, ' tbl-53 ');
+
+      expect(cardsRepository.findActiveByCode).toHaveBeenCalledWith('TBL-53');
+      expect(boardAccessService.ensureMember).toHaveBeenCalledWith(
+        record.boardId,
+        user.userId,
+      );
+      expect(result.id).toBe(5);
+    });
+
+    it('should throw CARD_NOT_FOUND when no card has the code', async () => {
+      cardsRepository.findActiveByCode.mockResolvedValue(null);
+
+      await expect(
+        service.findOneByCode(user, 'TBL-999'),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({
+          errorCode: ErrorCode.CARD_NOT_FOUND,
+        }),
+        status: HttpStatus.NOT_FOUND,
+      });
+      expect(boardAccessService.ensureMember).not.toHaveBeenCalled();
+    });
+
+    it('should propagate the error when user is not a board member', async () => {
+      cardsRepository.findActiveByCode.mockResolvedValue(
+        makeCardRecord() as any,
+      );
+      const error = new BusinessException(
+        ErrorCode.NOT_BOARD_MEMBER,
+        HttpStatus.FORBIDDEN,
+      );
+      boardAccessService.ensureMember.mockRejectedValue(error);
+
+      await expect(service.findOneByCode(user, 'TBL-1')).rejects.toThrow(error);
+    });
+  });
+
   describe('findOne', () => {
     it('should throw CARD_NOT_FOUND when the card does not exist', async () => {
       cardsRepository.findActiveById.mockResolvedValue(null);

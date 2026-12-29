@@ -109,7 +109,7 @@ describe('NotificationEmailProcessor', () => {
       expect(emailProvider.sendEmail).toHaveBeenCalledWith(
         'owner@example.com',
         expect.stringContaining('PIPC-1'),
-        expect.stringContaining('/project/1/issues/5'),
+        expect.stringContaining('/project/1/issues/PIPC-1'),
       );
       expect(notificationsRepository.markEmailSent).toHaveBeenCalledWith([1]);
     });

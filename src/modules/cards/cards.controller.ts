@@ -25,6 +25,7 @@ import {
   ApiCreateCardDocs,
   ApiDeleteCardDocs,
   ApiGetBoardCardsDocs,
+  ApiGetCardByCodeDocs,
   ApiGetCardDocs,
   ApiGetDueCardsDocs,
   ApiMoveCardDocs,
@@ -62,6 +63,15 @@ export class CardsController {
     @UploadedFiles() attachments: UploadedFile[],
   ) {
     return this.cardsService.create(user, dto, attachments);
+  }
+
+  @ApiGetCardByCodeDocs()
+  @Get('cards/by-code/:cardCode')
+  findOneByCode(
+    @CurrentUser() user: JwtPayload,
+    @Param('cardCode') cardCode: string,
+  ) {
+    return this.cardsService.findOneByCode(user, cardCode);
   }
 
   @ApiGetCardDocs()
