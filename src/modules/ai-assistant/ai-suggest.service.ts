@@ -117,6 +117,17 @@ export function sanitizeSuggestion(
   };
 }
 
+/** true nếu gợi ý có ít nhất một trường dùng được (reasoning không tính). */
+export function hasAnySuggestion(suggestion: CardSuggestionDto): boolean {
+  return (
+    suggestion.description != null ||
+    suggestion.issueTypeId != null ||
+    suggestion.priority != null ||
+    suggestion.assigneeUserId != null ||
+    suggestion.estimatedHours != null
+  );
+}
+
 @Injectable()
 export class AiSuggestService {
   private readonly logger = new Logger(AiSuggestService.name);
@@ -187,34 +198,58 @@ export class AiSuggestService {
       precedents.results.map((item) => item.cardId),
     );
 
-    let data: unknown;
-    let model: string;
-    try {
-      const result = await this.llm.generateStructured({
-        system: SYSTEM,
-        prompt,
-        name: 'fill_card_fields',
-        description: 'Return the suggested values for the new card.',
-        schema: RESULT_SCHEMA,
-        light: true,
-        maxTokens: 1500,
-      });
-      data = result.data;
-      model = result.model;
-      this.logger.log(
+    // Model nhẹ đôi khi chỉ trả `reasoning` (schema chỉ bắt buộc trường đó):
+    // khi mọi trường được hỏi đều rỗng thì hỏi lại một lần bằng model thường.
+    let suggestion: CardSuggestionDto | null = null;
+    let model = '';
+    for (const light of [true, false]) {
+      let data: unknown;
+      try {
+        const result = await this.llm.generateStructured({
+          system: SYSTEM,
+          prompt,
+          name: 'fill_card_fields',
+          description: 'Return the suggested values for the new card.',
+          schema: RESULT_SCHEMA,
+          light,
+          maxTokens: 1500,
+        });
+        data = result.data;
+        model = result.model;
+        this.logger.log(
+          JSON.stringify({
+            event: 'ai_suggest_card',
+            userId: user.userId,
+            boardId: dto.boardId,
+            fields,
+            model,
+            ...result.usage,
+          }),
+        );
+      } catch (error) {
+        this.logger.warn(
+          `suggestCard failed: ${error instanceof Error ? error.message : String(error)}`,
+        );
+        throw new BusinessException(
+          ErrorCode.AI_UNAVAILABLE,
+          HttpStatus.BAD_GATEWAY,
+        );
+      }
+      const candidate = sanitizeSuggestion(board, data, fields);
+      if (hasAnySuggestion(candidate)) {
+        suggestion = candidate;
+        break;
+      }
+      this.logger.warn(
         JSON.stringify({
-          event: 'ai_suggest_card',
-          userId: user.userId,
+          event: 'ai_suggest_card_empty',
           boardId: dto.boardId,
           fields,
           model,
-          ...result.usage,
         }),
       );
-    } catch (error) {
-      this.logger.warn(
-        `suggestCard failed: ${error instanceof Error ? error.message : String(error)}`,
-      );
+    }
+    if (!suggestion) {
       throw new BusinessException(
         ErrorCode.AI_UNAVAILABLE,
         HttpStatus.BAD_GATEWAY,
@@ -222,7 +257,7 @@ export class AiSuggestService {
     }
 
     return {
-      suggestion: sanitizeSuggestion(board, data, fields),
+      suggestion,
       duplicates: await this.toSimilarDtos(board, duplicates.results),
       method: duplicates.method,
       model,
