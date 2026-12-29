@@ -115,6 +115,12 @@
     "typescript": "^5.7.3",
     "typescript-eslint": "^8.20.0"
   },
+  "overrides": {
+    "@prisma/config": {
+      "effect": "^3.22.6",
+      "deepmerge-ts": "8.0.2"
+    }
+  },
   "jest": {
     "moduleFileExtensions": [
       "js",
