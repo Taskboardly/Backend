@@ -89,14 +89,19 @@ const ensureDateRange = (
   }
 };
 
-const pendingResult = (proposal: AiProposal, summary: string) => ({
+const pendingResult = (
+  proposal: AiProposal,
+  summary: string,
+  extraNote = '',
+) => ({
   content: JSON.stringify({
     proposalId: proposal.id,
     status: 'pending_user_confirmation',
     note:
       'The proposal is now shown to the user with Apply/Cancel buttons. ' +
       'Nothing has been changed yet. Briefly tell the user to review and confirm; ' +
-      'do not repeat every field and do not call this tool again for the same change.',
+      'do not repeat every field and do not call this tool again for the same change.' +
+      extraNote,
   }),
   summary,
   events: [{ type: 'proposal' as const, proposal }],
@@ -519,6 +524,43 @@ const readArray = (value: unknown, field: string, max: number): unknown[] => {
   return value;
 };
 
+/** Giá trị model phải truyền khi cố ý không giao card cho ai. */
+const UNASSIGNED = 0;
+
+/**
+ * Tạo hàng loạt: bắt model quyết định người phụ trách cho TỪNG card. Để trường
+ * này tuỳ chọn thì Gemini hay bỏ trống dù câu trả lời vẫn ghi đã giao, người
+ * dùng bấm tạo sẽ ra card không có ai làm.
+ */
+const bulkCreateFieldSchema = {
+  ...cardFieldSchema,
+  assigneeUserId: {
+    type: 'integer',
+    description:
+      'BẮT BUỘC. userId người được giao (thành viên board). ' +
+      `Truyền ${UNASSIGNED} nếu người dùng không yêu cầu giao việc.`,
+  },
+};
+
+const isMissing = (value: unknown) =>
+  value === undefined || value === null || value === '';
+
+const rowList = (indexes: number[]) =>
+  indexes.map((index) => `#${index + 1}`).join(', ');
+
+/** Báo một lần mọi dòng thiếu người phụ trách để model sửa trong một lượt. */
+const ensureAssigneesDecided = (rows: Record<string, unknown>[]) => {
+  const missing = rows.flatMap((row, index) =>
+    isMissing(row.assigneeUserId) ? [index] : [],
+  );
+  if (missing.length > 0) {
+    throw new ToolInputError(
+      `Item ${rowList(missing)}: "assigneeUserId" is missing. Call the tool again with every card: ` +
+        `pass the userId of the person you chose, or ${UNASSIGNED} to leave a card unassigned on purpose.`,
+    );
+  }
+};
+
 export const createProposeCreateCardsTool = (ctx: AiToolContext): LlmTool => ({
   name: 'propose_create_cards',
   label: 'Đang soạn đề xuất tạo nhiều card…',
@@ -526,7 +568,8 @@ export const createProposeCreateCardsTool = (ctx: AiToolContext): LlmTool => ({
     `Đề xuất tạo NHIỀU card (2–${MAX_BULK_CREATE}) trong một lần xác nhận. Dùng khi người dùng muốn chia nhỏ ` +
     'một card/tính năng lớn thành các task con, hoặc dán yêu cầu/đặc tả và muốn dựng backlog. ' +
     'Mỗi card cần title (3–50 ký tự) và columnId; nên kèm description ngắn (mục tiêu + tiêu chí hoàn thành), ' +
-    'estimatedHours và priority hợp lý. Khi chia nhỏ từ một card gốc, ghi "Thuộc <mã card gốc>" ở đầu description. ' +
+    'estimatedHours và priority hợp lý. Mỗi card phải có assigneeUserId: người bạn chọn khi người dùng nhờ giao việc, ' +
+    `hoặc ${UNASSIGNED} khi họ không nhắc tới người làm. Khi chia nhỏ từ một card gốc, ghi "Thuộc <mã card gốc>" ở đầu description. ` +
     'Người dùng sẽ thấy danh sách có ô chọn và có thể bỏ bớt trước khi tạo.',
   inputSchema: {
     type: 'object',
@@ -537,8 +580,8 @@ export const createProposeCreateCardsTool = (ctx: AiToolContext): LlmTool => ({
         maxItems: MAX_BULK_CREATE,
         items: {
           type: 'object',
-          properties: cardFieldSchema,
-          required: ['title', 'columnId'],
+          properties: bulkCreateFieldSchema,
+          required: ['title', 'columnId', 'assigneeUserId'],
           additionalProperties: false,
         },
       },
@@ -555,11 +598,20 @@ export const createProposeCreateCardsTool = (ctx: AiToolContext): LlmTool => ({
     Promise.resolve().then(() => {
       const input = asRecord(rawInput);
       const reason = optionalString(input.reason, 'reason', 300);
-      const rawCards = readArray(input.cards, 'cards', MAX_BULK_CREATE);
+      const rows = readArray(input.cards, 'cards', MAX_BULK_CREATE).map(
+        (raw, index) => atIndex(index, () => asRecord(raw)),
+      );
+      ensureAssigneesDecided(rows);
 
-      const items: AiProposalItem[] = rawCards.map((raw, index) => {
+      const items: AiProposalItem[] = rows.map((row, index) => {
         const { payload, fields } = atIndex(index, () =>
-          buildCreateItem(ctx, raw),
+          buildCreateItem(ctx, {
+            ...row,
+            assigneeUserId:
+              Number(row.assigneeUserId) === UNASSIGNED
+                ? undefined
+                : row.assigneeUserId,
+          }),
         );
         return { key: `i${index}`, type: 'create_card', payload, fields };
       });
@@ -583,7 +635,16 @@ export const createProposeCreateCardsTool = (ctx: AiToolContext): LlmTool => ({
         items,
         reason,
       };
-      return pendingResult(proposal, `Đề xuất tạo ${items.length} card`);
+      const unassigned = items.flatMap((item, index) =>
+        item.payload.assigneeUserId === undefined ? [index] : [],
+      );
+      return pendingResult(
+        proposal,
+        `Đề xuất tạo ${items.length} card`,
+        unassigned.length > 0
+          ? ` Cards ${rowList(unassigned)} have NO assignee: never say they are assigned to someone.`
+          : '',
+      );
     }),
 });
 

@@ -299,7 +299,12 @@ describe('propose_create_cards (bulk)', () => {
     const tool = createProposeCreateCardsTool(buildContext());
     const result = await tool.run({
       cards: [
-        { title: 'Thiết kế màn hình', columnId: 10, estimatedHours: '2' },
+        {
+          title: 'Thiết kế màn hình',
+          columnId: 10,
+          assigneeUserId: 100,
+          estimatedHours: '2',
+        },
         { title: 'Viết API', columnId: 10, assigneeUserId: 101 },
       ],
       reason: 'Chia theo FE / BE',
@@ -323,13 +328,60 @@ describe('propose_create_cards (bulk)', () => {
     );
   });
 
+  it('sends the model back when any card has no assigneeUserId', async () => {
+    const tool = createProposeCreateCardsTool(buildContext());
+    const run = tool.run({
+      cards: [
+        { title: 'Viết API', columnId: 10 },
+        { title: 'Dựng màn hình', columnId: 10, assigneeUserId: 101 },
+        // Sai tên trường cũng phải bị báo, không được lặng lẽ bỏ qua.
+        { title: 'Viết test', columnId: 10, assigneeId: 101 },
+        { title: 'Viết tài liệu', columnId: 10, assigneeUserId: null },
+      ],
+    });
+    await expect(run).rejects.toBeInstanceOf(ToolInputError);
+    await expect(run).rejects.toThrow(
+      /^Item #1, #3, #4: "assigneeUserId" is missing/,
+    );
+  });
+
+  it('keeps a card unassigned only when the model passes 0', async () => {
+    const tool = createProposeCreateCardsTool(buildContext());
+    const result = await tool.run({
+      cards: [
+        { title: 'Viết API', columnId: 10, assigneeUserId: 101 },
+        { title: 'Viết test', columnId: 10, assigneeUserId: 0 },
+      ],
+    });
+
+    const event = result.events?.[0];
+    if (event?.type !== 'proposal') throw new Error('expected proposal');
+    const [assigned, unassigned] = event.proposal.items ?? [];
+    expect(assigned.fields).toContainEqual(
+      expect.objectContaining({ key: 'assignee', after: 'Lan' }),
+    );
+    expect(unassigned.payload).not.toHaveProperty('assigneeUserId');
+    expect(unassigned.fields.map((field) => field.key)).not.toContain(
+      'assignee',
+    );
+    expect(result.content).toContain('Cards #2 have NO assignee');
+  });
+
+  it('does not warn about assignees when every card has one', async () => {
+    const tool = createProposeCreateCardsTool(buildContext());
+    const result = await tool.run({
+      cards: [{ title: 'Viết API', columnId: 10, assigneeUserId: 101 }],
+    });
+    expect(result.content).not.toContain('NO assignee');
+  });
+
   it('points at the failing row so the model can fix it', async () => {
     const tool = createProposeCreateCardsTool(buildContext());
     await expect(
       tool.run({
         cards: [
-          { title: 'Hợp lệ', columnId: 10 },
-          { title: 'x', columnId: 10 },
+          { title: 'Hợp lệ', columnId: 10, assigneeUserId: 0 },
+          { title: 'x', columnId: 10, assigneeUserId: 0 },
         ],
       }),
     ).rejects.toThrow(/^Item #2: "title" must be 3–50 characters/);
@@ -340,8 +392,8 @@ describe('propose_create_cards (bulk)', () => {
     await expect(
       tool.run({
         cards: [
-          { title: 'Viết API', columnId: 10 },
-          { title: 'viết api', columnId: 10 },
+          { title: 'Viết API', columnId: 10, assigneeUserId: 0 },
+          { title: 'viết api', columnId: 10, assigneeUserId: 0 },
         ],
       }),
     ).rejects.toThrow(/Item #2: duplicate title/);
