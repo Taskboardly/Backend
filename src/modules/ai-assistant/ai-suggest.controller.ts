@@ -47,8 +47,8 @@ export class AiSuggestController {
     summary:
       'Suggest fields for a new card (description, type, priority, assignee, estimate)',
     description:
-      'One structured call on the light model, grounded on the board: members and workload, and similar past cards. ' +
-      'Returns suggestions only; the form applies them. Counts toward the daily AI quota. Contributors only.',
+      'One structured call on the light model (retried once on the main model if it returns no field), grounded on the board: members and workload, and similar past cards. ' +
+      'Returns suggestions only; the form applies them. 502 AI_UNAVAILABLE when no field can be suggested. Counts toward the daily AI quota. Contributors only.',
   })
   @ApiItemResponse(SuggestCardResponseDto)
   @Throttle({ default: { limit: 20, ttl: 60_000 } })
