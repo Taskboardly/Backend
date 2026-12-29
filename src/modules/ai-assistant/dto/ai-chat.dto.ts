@@ -14,6 +14,7 @@ import {
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { AiProposalType } from '../ai-stream-event';
+import { CHAT_FILE_MAX_COUNT, CHAT_FILE_MAX_TEXT } from '../chat-files';
 
 export const AI_PROPOSAL_TYPES: AiProposalType[] = [
   'create_card',
@@ -100,6 +101,45 @@ export class AiAppliedActionDto {
   skippedCount?: number;
 }
 
+export class AiChatFileDto {
+  @ApiProperty({ example: 'Danh_sach_cong_viec.pdf' })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(255)
+  name: string;
+
+  @ApiProperty({
+    description: 'Chữ trong file, lấy từ `POST /ai/files`.',
+    maxLength: CHAT_FILE_MAX_TEXT,
+  })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(CHAT_FILE_MAX_TEXT)
+  text: string;
+}
+
+export class AiReadFileDto {
+  @ApiProperty({ example: 1 })
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  boardId: number;
+}
+
+export class AiReadFileResponseDto {
+  @ApiProperty({ example: 'STT  Công việc  Hạn …' })
+  text: string;
+
+  @ApiProperty({ example: 1840 })
+  characters: number;
+
+  @ApiProperty({
+    example: false,
+    description: `true = file dài hơn ${CHAT_FILE_MAX_TEXT} ký tự, phần sau bị bỏ.`,
+  })
+  truncated: boolean;
+}
+
 export class AiChatRequestDto {
   @ApiProperty({ example: 1 })
   @Type(() => Number)
@@ -123,6 +163,17 @@ export class AiChatRequestDto {
   @MinLength(1)
   @MaxLength(8000)
   content: string;
+
+  @ApiPropertyOptional({
+    type: [AiChatFileDto],
+    description: 'File người dùng thả vào ô chat (phần chữ đã đọc).',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(CHAT_FILE_MAX_COUNT)
+  @ValidateNested({ each: true })
+  @Type(() => AiChatFileDto)
+  files?: AiChatFileDto[];
 
   @ApiPropertyOptional({
     example: false,

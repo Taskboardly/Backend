@@ -567,8 +567,9 @@ export const createProposeCreateCardsTool = (ctx: AiToolContext): LlmTool => ({
   description:
     `Đề xuất tạo NHIỀU card (2–${MAX_BULK_CREATE}) trong một lần xác nhận. Dùng khi người dùng muốn chia nhỏ ` +
     'một card/tính năng lớn thành các task con, hoặc dán yêu cầu/đặc tả và muốn dựng backlog. ' +
-    'Mỗi card cần title (3–50 ký tự) và columnId; nên kèm description ngắn (mục tiêu + tiêu chí hoàn thành), ' +
-    'estimatedHours và priority hợp lý. Mỗi card phải có assigneeUserId: người bạn chọn khi người dùng nhờ giao việc, ' +
+    'Mỗi card cần title (3–50 ký tự) và columnId; nên kèm estimatedHours và priority hợp lý. ' +
+    'Khi chia nhỏ card hoặc đặc tả, kèm description ngắn (mục tiêu + tiêu chí hoàn thành); khi danh sách ' +
+    'chỉ có tên việc thì bỏ trường description, không lặp lại title hay ghi nguồn của danh sách. Mỗi card phải có assigneeUserId: người bạn chọn khi người dùng nhờ giao việc, ' +
     `hoặc ${UNASSIGNED} khi họ không nhắc tới người làm. Khi chia nhỏ từ một card gốc, ghi "Thuộc <mã card gốc>" ở đầu description. ` +
     'Người dùng sẽ thấy danh sách có ô chọn và có thể bỏ bớt trước khi tạo.',
   inputSchema: {

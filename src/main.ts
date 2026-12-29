@@ -86,6 +86,8 @@ async function bootstrap() {
     }),
   );
   app.use(compression());
+  // Mặc định 100kb: không đủ cho chat AI kèm 3 file (tối đa 30.000 ký tự/file).
+  app.useBodyParser('json', { limit: '1mb' });
   app.use(cookieParser());
 
   // Serve uploaded files (avatar, attachment local) at /uploads — outside the

@@ -4,6 +4,7 @@ import { PrismaService } from '@database/prisma/prisma.service';
 import { BusinessException } from '@common/exceptions/business.exception';
 import { ErrorCode } from '@common/exceptions/error-code';
 import { AiMessageBlock, AiProposalState } from './ai-stream-event';
+import { CHAT_HISTORY_FILE_TEXT, withChatFiles } from './chat-files';
 import { LlmChatMessage } from './llm/llm-provider.interface';
 import {
   AiConversationDetailDto,
@@ -148,7 +149,11 @@ export class AiConversationsService {
     return message;
   }
 
-  /** History text-only cho model: `limit` message gần nhất, bắt đầu bằng user. */
+  /**
+   * History text-only cho model: `limit` message gần nhất, bắt đầu bằng user.
+   * File kèm tin nhắn cũng được ghép lại để hỏi tiếp về file; quá trần chữ thì
+   * file cũ hơn chỉ còn tên.
+   */
   async loadHistory(
     conversationId: number,
     limit: number,
@@ -157,12 +162,30 @@ export class AiConversationsService {
       where: { conversationId, content: { not: '' } },
       orderBy: { createdAt: 'desc' },
       take: limit,
-      select: { role: true, content: true },
+      select: { role: true, content: true, blocks: true },
     });
-    const history: LlmChatMessage[] = rows.reverse().map((row) => ({
-      role: row.role === AiMessageRole.USER ? 'user' : 'assistant',
-      content: row.content,
-    }));
+    let budget = CHAT_HISTORY_FILE_TEXT;
+    const history: LlmChatMessage[] = rows
+      .map((row): LlmChatMessage => {
+        if (row.role !== AiMessageRole.USER) {
+          return { role: 'assistant', content: row.content };
+        }
+        const files = this.parseBlocks(row.blocks).flatMap((block) => {
+          if (block.kind !== 'file') {
+            return [];
+          }
+          const fits = block.text.length <= budget;
+          budget -= fits ? block.text.length : 0;
+          return [
+            {
+              name: block.name,
+              text: fits ? block.text : '[Content omitted: older file]',
+            },
+          ];
+        });
+        return { role: 'user', content: withChatFiles(row.content, files) };
+      })
+      .reverse();
     while (history.length > 0 && history[0].role !== 'user') {
       history.shift();
     }

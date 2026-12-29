@@ -91,6 +91,8 @@ export type AiProposalState = {
 
 /** Block UI lưu trong `ai_messages.blocks` — FE render lại y hệt lúc stream. */
 export type AiMessageBlock =
+  /** File kèm tin nhắn của người dùng (chỉ phần chữ). */
+  | { kind: 'file'; name: string; text: string }
   | { kind: 'text'; text: string }
   | {
       kind: 'tool';

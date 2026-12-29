@@ -20,6 +20,7 @@ import { AiQuotaService } from './ai-quota.service';
 import { CardSimilarityService } from './similarity/card-similarity.service';
 import { StorageService } from '@shared/storage/storage.service';
 import { BlockRecorder } from './block-recorder';
+import { AiChatFile, cleanFileText, withChatFiles } from './chat-files';
 import { AiAppliedActionDto, AiChatRequestDto } from './dto/ai-chat.dto';
 import {
   LlmChatMessage,
@@ -44,6 +45,8 @@ export interface AiChatSession {
   userTurn: string;
   /** Nội dung gốc để lưu DB. */
   content: string;
+  /** File kèm tin nhắn, lưu ở `blocks` để lượt sau vẫn đọc được. */
+  files: AiChatFile[];
   conversation: { id: number; title: string } | null;
 }
 
@@ -150,6 +153,11 @@ export class AiChatService {
     };
 
     const content = dto.content.trim();
+    const files = (dto.files ?? []).map((file) => ({
+      name: file.name,
+      text: cleanFileText(file.text),
+    }));
+    const question = withChatFiles(content, files);
     const note = this.describeAppliedActions(dto.appliedActions);
 
     return {
@@ -166,8 +174,9 @@ export class AiChatService {
         context: dto.context,
       }),
       history,
-      userTurn: note ? `${note}\n\n${content}` : content,
+      userTurn: note ? `${note}\n\n${question}` : question,
       content,
+      files,
       conversation: conversation
         ? { id: conversation.id, title: conversation.title }
         : null,
@@ -218,7 +227,10 @@ export class AiChatService {
         conversation.id,
         AiMessageRole.USER,
         session.content,
-        [{ kind: 'text', text: session.content }],
+        [
+          ...session.files.map((file) => ({ kind: 'file' as const, ...file })),
+          { kind: 'text' as const, text: session.content },
+        ],
       );
 
       const usage = await this.llm.chat({
